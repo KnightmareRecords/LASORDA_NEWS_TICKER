@@ -67,7 +67,7 @@ Note: `compatibility_date` must not be newer than what the installed wrangler su
 - Next feature work: not chosen yet — ask Jay.
 
 ## Change log
-- 2026-11-30: AI hours 2 PM–midnight Pacific so overnight news stops using up the AI allowance (20/20 tests; `audit-tests.mjs` `source()` now loads a fresh module each time). **Not deployed.** Known, not fixed: the feed cache is per Worker isolate, so feeds are fetched more often than every 15 min.
+- 2026-11-30: AI hours 2 PM–midnight Pacific so overnight news stops using up the AI allowance (20/20 tests; `audit-tests.mjs` `source()` now loads a fresh module each time). Deployed from the Mac (version 85a3b44e); first real test is the Dec 1 show. Known, not fixed: the feed cache is per Worker isolate, so feeds are fetched more often than every 15 min.
 - 2026-11-30: Break number resets to Break One daily at 9 AM Pacific (migration 0009 keeps the number showing when applied; 18/18 tests). Deployed from the Mac (version 165083af, 0009 applied).
 - 2026-11-18: Break tab moved into `/ticker` (Jay wanted one OBS layer): bar pinned to the top of the source, tab under it, OBS source 1080 × 110; break number rides on the `/api/advance` poll. Deployed from the Mac (version d78a58fc); Jay to set the OBS ticker source to 1080 × 110.
 - 2026-11-18: Break tab (`/break`) + "Break number" dropdown above Custom headlines (migration 0008 `break_number`). First built as a separate source; deployed by Jay (0008 applied), then replaced by the built-in tab above.
