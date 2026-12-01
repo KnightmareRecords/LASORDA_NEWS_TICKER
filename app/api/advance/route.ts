@@ -1,5 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { isAdmin, unauthorized } from '@/lib/admin-auth';
+import { currentBreak } from '@/lib/break-number';
 
 export const dynamic = 'force-dynamic';
 
@@ -11,8 +12,8 @@ const noStore = { 'Cache-Control': 'no-store' };
  */
 export async function GET() {
   try {
-    const row = await env.DB.prepare('SELECT advance_seq AS seq, break_number AS breakNumber FROM ticker_settings WHERE id = 1').first<{ seq: number; breakNumber: number }>();
-    return Response.json({ seq: row?.seq ?? 0, breakNumber: row?.breakNumber ?? 0 }, { headers: noStore });
+    const row = await env.DB.prepare('SELECT advance_seq AS seq, break_number AS breakNumber, break_set_at AS breakSetAt FROM ticker_settings WHERE id = 1').first<{ seq: number; breakNumber: number; breakSetAt: number }>();
+    return Response.json({ seq: row?.seq ?? 0, breakNumber: row ? currentBreak(row.breakNumber, row.breakSetAt) : 0 }, { headers: noStore });
   } catch {
     return Response.json({ seq: null, breakNumber: null }, { headers: noStore });
   }

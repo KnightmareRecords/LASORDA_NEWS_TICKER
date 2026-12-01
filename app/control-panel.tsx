@@ -830,24 +830,39 @@ const TICKER_SOURCE_HEIGHT = 110;
 function BreakControl({ adminKey, onError }: { adminKey: string; onError: (message: string) => void }) {
   const [number, setNumber] = useState(0);
   const [state, setState] = useState<'loading' | 'idle' | 'saving' | 'saved'>('loading');
-  const [origin, setOrigin] = useState('');
 
+  // Re-checked every 30 s while the page is visible, so the dropdown follows the 9 AM reset (and changes
+  // made on another computer). An answer requested before a pick must not undo that pick.
+  const picks = useRef(0);
   useEffect(() => {
-    setOrigin(window.location.origin);
-    fetch('/api/break', { cache: 'no-store' })
-      .then((response) => response.json() as Promise<{ number?: number | null }>)
-      .then((data) => { if (typeof data.number === 'number') setNumber(data.number); })
-      .catch(() => {})
-      .finally(() => setState('idle'));
+    const refresh = async () => {
+      if (document.hidden) return;
+      const asOf = picks.current;
+      try {
+        const response = await fetch('/api/break', { cache: 'no-store' });
+        const data = await response.json() as { number?: number | null };
+        if (typeof data.number === 'number' && asOf === picks.current) setNumber(data.number);
+      } catch {
+        // keep what is showing; the next check catches up
+      } finally {
+        setState((current) => (current === 'loading' ? 'idle' : current));
+      }
+    };
+    void refresh();
+    const timer = window.setInterval(refresh, 30_000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', refresh); };
   }, []);
 
   async function choose(next: number) {
     const previous = number;
+    picks.current += 1;
     setNumber(next);
     setState('saving');
     try {
       const response = await fetch('/api/break', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Admin-Key': adminKey }, body: JSON.stringify({ number: next }) });
       if (!response.ok) throw new Error(await errorFrom(response, 'The break number was not saved.'));
+      picks.current += 1;
       setState('saved');
       window.setTimeout(() => setState((current) => (current === 'saved' ? 'idle' : current)), 5500);
     } catch (err) {
@@ -865,7 +880,7 @@ function BreakControl({ adminKey, onError }: { adminKey: string; onError: (messa
             <Hash className="size-4 text-[#ffb000]" />
             <h2 className="text-xl font-semibold">Break number</h2>
           </div>
-          <p className="mt-1 text-sm text-slate-400">The tab under the ticker. Changes reach the stream within 5 seconds.</p>
+          <p className="mt-1 text-sm text-slate-400">The tab under the ticker. Changes reach the stream within 5 seconds. Goes back to Break One every day at 9 AM Pacific.</p>
           <label htmlFor="break-number" className="mt-4 block text-xs font-medium text-slate-400">
             Show
             <select

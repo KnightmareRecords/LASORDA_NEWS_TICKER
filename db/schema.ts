@@ -36,6 +36,8 @@ export const tickerSettings = sqliteTable('ticker_settings', {
   advanceSeq: integer('advance_seq').notNull().default(0),
   /** Break number shown in the /break tab under the ticker (0 = blank, 1–10 = Break One…Ten). */
   breakNumber: integer('break_number').notNull().default(0),
+  /** When the break number was picked (ms). A pick from before the latest 9 AM Pacific shows as Break One. */
+  breakSetAt: integer('break_set_at').notNull().default(0),
   updatedAt: integer('updated_at').notNull().default(0),
 });
 

@@ -280,3 +280,34 @@ await test('UM only when the story is about Miami (Fla.): not Miami (OH), other 
   assert.equal(key('The Miami Dolphins placed quarterback Malik Willis on injured reserve.', {}), 'nfl-mia');
   assert.equal(key('Bills suffered a 24-10 loss to the Patriots.', {}), 'nfl-buf');
 });
+
+await test('break number goes back to One at 9 AM Pacific, summer and winter', async () => {
+  const { currentBreak, latestReset } = await source('lib/break-number.ts');
+  const at = (iso) => Date.parse(iso);
+  // Winter (UTC-8): 9 AM is 17:00Z. Summer (UTC-7): 16:00Z.
+  for (const [set, before, reset] of [
+    ['2026-12-01T01:00:00Z', '2026-12-01T16:59:59.999Z', '2026-12-01T17:00:00Z'],
+    ['2026-07-02T01:00:00Z', '2026-07-02T15:59:59.999Z', '2026-07-02T16:00:00Z'],
+    // Clocks spring forward Mar 14 2027, fall back Nov 7 2027 (2 AM): picked the evening before.
+    ['2027-03-14T04:00:00Z', '2027-03-14T15:59:59.999Z', '2027-03-14T16:00:00Z'],
+    ['2027-11-07T04:00:00Z', '2027-11-07T16:59:59.999Z', '2027-11-07T17:00:00Z'],
+    // Month and year ends.
+    ['2027-01-01T04:00:00Z', '2027-01-01T16:59:59.999Z', '2027-01-01T17:00:00Z'],
+    ['2028-03-01T04:00:00Z', '2028-03-01T16:59:59.999Z', '2028-03-01T17:00:00Z'],
+  ]) {
+    assert.equal(currentBreak(6, at(set), at(before)), 6, before);
+    assert.equal(currentBreak(6, at(set), at(reset)), 1, reset);
+    assert.equal(latestReset(at(reset)), at(reset));
+    // A pick at or after 9 AM stays all day; Blank resets too.
+    assert.equal(currentBreak(4, at(reset), at(reset) + 14 * 3_600_000), 4);
+    assert.equal(currentBreak(0, at(set), at(before)), 0);
+    assert.equal(currentBreak(0, at(set), at(reset)), 1);
+  }
+  // Every hour for two years: the reset is always 9 AM in Los Angeles, never in the future, at most 25 h ago.
+  const la = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hourCycle: 'h23', hour: '2-digit', minute: '2-digit' });
+  for (let now = at('2026-11-30T00:30:00Z'); now < at('2028-12-01T00:00:00Z'); now += 3_600_000) {
+    const reset = latestReset(now);
+    assert.equal(la.format(reset), '09:00');
+    assert.ok(reset <= now && now - reset < 25 * 3_600_000);
+  }
+});
