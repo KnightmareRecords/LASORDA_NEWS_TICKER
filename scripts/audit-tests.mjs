@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { build } from 'esbuild';
 
 // Bundle the actual TS modules so these regressions run without a browser or remote services.
+let loads = 0;
 async function source(file, env = {}) {
   globalThis.__tickerAuditEnv = env;
   const result = await build({
@@ -12,7 +13,8 @@ async function source(file, env = {}) {
       builder.onLoad({ filter: /.*/, namespace: 'test' }, () => ({ contents: 'export const env = globalThis.__tickerAuditEnv;' }));
     } }],
   });
-  return import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString('base64')}`);
+  // Identical code would be served from Node's import cache with an earlier test's env, so make each load unique.
+  return import(`data:text/javascript;base64,${Buffer.from(`${result.outputFiles[0].text}\n// load ${loads++}`).toString('base64')}`);
 }
 
 const { mixHeadlines } = await source('lib/mix.ts');
@@ -309,5 +311,45 @@ await test('break number goes back to One at 9 AM Pacific, summer and winter', a
     const reset = latestReset(now);
     assert.equal(la.format(reset), '09:00');
     assert.ok(reset <= now && now - reset < 25 * 3_600_000);
+  }
+});
+
+await test('AI hours are 2 PM to midnight Pacific, summer and winter', async () => {
+  const { inAiHours } = await source('lib/ai-hours.ts');
+  for (const [iso, want] of [
+    ['2026-12-01T21:59:59.999Z', false], ['2026-12-01T22:00:00Z', true], ['2026-12-02T07:59:59.999Z', true], ['2026-12-02T08:00:00Z', false],
+    ['2026-07-01T20:59:59.999Z', false], ['2026-07-01T21:00:00Z', true], ['2026-07-02T06:59:59.999Z', true], ['2026-07-02T07:00:00Z', false],
+    // Clock-change days (Mar 14 and Nov 7, 2027).
+    ['2027-03-14T20:59:59Z', false], ['2027-03-14T21:00:00Z', true], ['2027-11-07T21:59:59Z', false], ['2027-11-07T22:00:00Z', true],
+  ]) assert.equal(inAiHours(Date.parse(iso)), want, iso);
+});
+
+await test('outside AI hours no AI call is made, and saved AI lines still air', async (t) => {
+  for (const [now, calls] of [['2026-12-01T18:00:00Z', 0], ['2026-12-02T01:00:00Z', 1]]) {
+    let asked = 0;
+    let savedKey = null;
+    const env = {
+      AI: { run: async () => { asked++; return { response: 'KIND: NEWS\nTEAM: NONE\nLINE: Verstappen wins the Monaco race' }; } },
+      DB: { prepare(sql) { let args = []; return {
+        bind(...values) { args = values; return this; },
+        first: async () => ({ feedUrl: `https://example.com/hours-${calls}`, feedLabel: 'NEWS', aiSummaries: 1 }),
+        run: async () => ({}),
+        all: async () => {
+          if (!sql.includes('FROM ai_lines')) return { results: [] };
+          savedKey = args.find((key) => key.includes(':saved#'));
+          return { results: savedKey ? [{ storyKey: savedKey, status: 'ok', line: 'Saved line still airs', team: null }] : [] };
+        },
+      }; } },
+    };
+    const clock = t.mock.method(Date, 'now', () => Date.parse(now));
+    const web = t.mock.method(globalThis, 'fetch', async () => new Response('<rss><channel><item><guid>saved</guid><title>Golfer wins the open by two strokes</title></item><item><guid>new</guid><title>Verstappen wins the Monaco race on Sunday</title></item></channel></rss>'));
+    const { GET } = await source('app/api/headlines/route.ts', env);
+    const data = await (await GET(new Request('https://ticker.test/api/headlines'))).json();
+    clock.mock.restore(); web.mock.restore();
+    assert.equal(asked, calls, now);
+    assert.equal(data.ai.resting, calls === 0);
+    const texts = data.headlines.map((item) => item.text);
+    assert.ok(texts.includes('Saved line still airs'), now);
+    assert.ok(texts.includes(calls ? 'Verstappen wins the Monaco race' : 'Verstappen wins the Monaco race on Sunday'), now);
   }
 });

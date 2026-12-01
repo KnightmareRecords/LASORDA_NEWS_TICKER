@@ -68,7 +68,8 @@ Explorer. No database migrations are pending (0000–0005 are all applied remote
 - **Non-news** (rankings, previews, analysis, questions) is filtered out.
 - **Admin key** protects editing. It is typed once per browser and remembered. Jay wanted it kept.
   Never write the key into files or commits.
-- **Show is at 4 PM Pacific.** Cloudflare's free daily limits reset at that time (00:00 UTC).
+- **Show is at 4 PM Pacific.** Cloudflare documents a 00:00 UTC
+  reset for its free limits, but the AI allowance behaves like a rolling 24 hours (see CLAUDE.md).
 
 ## Two computers, one at a time
 

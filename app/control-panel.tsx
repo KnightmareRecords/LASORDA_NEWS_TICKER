@@ -2,6 +2,7 @@
 
 import { FormEvent, useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { ArrowDown, ArrowUp, Check, Copy, Download, ExternalLink, Eye, Hash, Image as ImageIcon, Megaphone, MonitorPlay, Palette, Plus, Radio, RefreshCw, Repeat, SkipForward, Smartphone, Sparkles, Trash2, Trophy, Upload, Zap } from 'lucide-react';
+import { AI_HOURS_LABEL } from '@/lib/ai-hours';
 import { BREAK_CHOICES } from '@/lib/break-number';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -60,7 +61,7 @@ type ScoresStatus = { live: number; final: number; upcoming: number; leaguesDown
 /** One news feed's status from /api/headlines. */
 type FeedState = { url: string; name: string; stories: number; error: string | null };
 
-type AiStats = { off?: boolean; available?: boolean; ok?: number; rejected?: number; waiting?: number; skipped?: number; error?: string | null };
+type AiStats = { off?: boolean; resting?: boolean; available?: boolean; ok?: number; rejected?: number; waiting?: number; skipped?: number; error?: string | null };
 
 type InstallPromptEvent = Event & {
   prompt: () => Promise<void>;
@@ -721,6 +722,8 @@ export function ControlPanel() {
                   <p className="mt-2 text-xs leading-5 text-slate-300">
                     {feedStatus.ai.available === false
                       ? 'AI isn’t connected on this server yet — publish with DEPLOY.cmd.'
+                      : feedStatus.ai.resting
+                        ? `AI is resting: it writes new lines from ${AI_HOURS_LABEL}. ${feedStatus.ai.ok ?? 0} saved AI lines are airing; new stories air in their original wording.`
                       : feedStatus.ai.error
                         ? `AI paused for a few minutes (${feedStatus.ai.error}) — original text is airing.`
                         : `${feedStatus.ai.ok ?? 0} AI lines · ${feedStatus.ai.rejected ?? 0} kept original (failed safety check) · ${feedStatus.ai.waiting ?? 0} still being written · ${feedStatus.ai.skipped ?? 0} skipped as not news (rankings, previews, analysis)`}

@@ -2,6 +2,7 @@ import { env } from 'cloudflare:workers';
 import { detectTeam, isCollegeLink, mentionsTeam, TEAMS_BY_KEY, type StoryContext } from '@/lib/teams';
 import { AI_PROMPT_VERSION, summarizeStory } from '@/lib/ai-summary';
 import { isCollegeSport, sportLabel } from '@/lib/sports';
+import { inAiHours } from '@/lib/ai-hours';
 import { teamFromPlayers } from '@/lib/players';
 import { feedName, mixFeeds, parseFeedList, PER_FEED_WHEN_MIXED, SINGLE_FEED_LIMIT } from '@/lib/feeds';
 import { mixHeadlines, spreadTeamItems } from '@/lib/mix';
@@ -235,7 +236,9 @@ async function getAiLines(items: FeedItem[]) {
     for (const row of rows.results) aiMemory.set(row.storyKey, { status: row.status, line: row.line, team: row.team });
   }
 
-  const todo = items.filter((item, index) => !aiMemory.has(keys[index]) && !aiInFlight.has(keys[index])).slice(0, AI_PER_REQUEST);
+  // Saved lines always air; new ones are only written during the AI hours (lib/ai-hours.ts).
+  const resting = !inAiHours();
+  const todo = resting ? [] : items.filter((item, index) => !aiMemory.has(keys[index]) && !aiInFlight.has(keys[index])).slice(0, AI_PER_REQUEST);
   if (todo.length && env.AI && Date.now() >= aiPausedUntil) {
     const ai = env.AI;
     await Promise.all(todo.map(async (item) => {
@@ -274,7 +277,7 @@ async function getAiLines(items: FeedItem[]) {
   const features = [...lines.values()].filter((entry) => entry.status === 'feature').length;
   return {
     lines,
-    stats: { available: Boolean(env.AI), ok, rejected, features, waiting: items.length - ok - rejected - features, error: Date.now() < aiPausedUntil ? aiLastError : null },
+    stats: { resting, available: Boolean(env.AI), ok, rejected, features, waiting: items.length - ok - rejected - features, error: Date.now() < aiPausedUntil ? aiLastError : null },
   };
 }
 
