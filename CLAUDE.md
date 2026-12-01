@@ -67,7 +67,7 @@ Note: `compatibility_date` must not be newer than what the installed wrangler su
 - Next feature work: not chosen yet — ask Jay.
 
 ## Change log
-- 2026-11-30: Break number resets to Break One daily at 9 AM Pacific (migration 0009 keeps the number showing when applied; 18/18 tests). **Not deployed; remote DB not migrated** — run DEPLOY.command/DEPLOY.cmd (migration must go first, the scripts do that).
+- 2026-11-30: Break number resets to Break One daily at 9 AM Pacific (migration 0009 keeps the number showing when applied; 18/18 tests). Deployed from the Mac (version 165083af, 0009 applied).
 - 2026-11-18: Break tab moved into `/ticker` (Jay wanted one OBS layer): bar pinned to the top of the source, tab under it, OBS source 1080 × 110; break number rides on the `/api/advance` poll. Deployed from the Mac (version d78a58fc); Jay to set the OBS ticker source to 1080 × 110.
 - 2026-11-18: Break tab (`/break`) + "Break number" dropdown above Custom headlines (migration 0008 `break_number`). First built as a separate source; deployed by Jay (0008 applied), then replaced by the built-in tab above.
 - 2026-11-10: Fixed stray UM panels (Jay saw UM with no Miami news): "Miami (OH)"/"Miami (Ohio)" and other schools containing a major's name (Washington State, Oregon State, Texas State, Northern Arizona…) no longer match the major (`isOtherSchool`); the opponent rule also covers loss phrasing ("31-24 loss to Miami", "falling at Miami", "upset Arizona", "fell to"), which also fixed pro stories like "loss to Warriors"; saved AI team picks are re-checked with the current rules on every update (`aiTeamStillValid`). Regression test added (17/17). Deployed from the Mac (version be70a6e7).
