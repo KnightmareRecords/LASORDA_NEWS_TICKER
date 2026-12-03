@@ -321,6 +321,19 @@ const OTHER_SCHOOL_BEFORE = /\b(?:North|South|East|West|Northern|Southern|Easter
 const isOtherSchool = (text: string, index: number, length: number) =>
   OTHER_SCHOOL_AFTER.test(text.slice(index + length, index + length + 20)) || OTHER_SCHOOL_BEFORE.test(text.slice(Math.max(0, index - 12), index));
 
+// A bare "Miami" in a college story is often Miami (Ohio), the RedHawks (e.g. "Delaware and Miami to
+// play in the Puerto Rico Bowl" got the UM panel on 2026-12-02). It only means UM when the story also
+// says so (Hurricanes, Canes, ACC, Coral Gables, the coaches…) or names another major program (UM's
+// usual opponents: "Miami beat Florida State"), and never when it hints at the RedHawks.
+const UM_KEY = 'ncaa-um';
+const UM_SIGNS = /\b(?:Hurricanes|Canes|Coral Gables|Hard Rock Stadium|Cristobal|Jai Lucas|ACC|Atlantic Coast)\b|Miami \((?:Fla\.?|FL)\)/i;
+const MIAMI_OHIO_SIGNS = /\b(?:RedHawks|Red Hawks|Mid-American|MAC|Oxford)\b/;
+function bareMiamiIsUM(text: string, found: Map<string, { team: Team }>, otherMajor: boolean) {
+  if (MIAMI_OHIO_SIGNS.test(text)) return false;
+  if (UM_SIGNS.test(text) || otherMajor) return true;
+  return [...found.values()].some(({ team }) => team.league === 'NCAA' && team.key !== UM_KEY);
+}
+
 /** Position of the first mention that isn't an opponent mention, or -1. */
 function firstMention(text: string, regex: RegExp) {
   for (const match of text.matchAll(new RegExp(regex.source, regex.flags.includes('g') ? regex.flags : `${regex.flags}g`))) {
@@ -357,12 +370,20 @@ function findTeams(text: string, context: StoryContext = {}): { team: Team; inde
   }
   // College stories: bare school names count too ("Miami star … against Notre Dame").
   if (context.college) {
+    let bareMiami = -1;
+    let otherMajor = false; // another major program named, even as the opponent
     for (const { team, regex } of schoolMatchers) {
       masked = masked.replace(regex, (hit, offset: number) => {
-        if (!isOpponentMention(masked, offset) && !isOtherSchool(masked, offset, hit.length)) add(team, offset);
+        if (!isOtherSchool(masked, offset, hit.length)) {
+          if (team.key !== UM_KEY) otherMajor = true;
+          if (isOpponentMention(masked, offset)) { /* the opponent, not the story's team */ }
+          else if (team.key === UM_KEY && hit === 'Miami') bareMiami = bareMiami === -1 ? offset : Math.min(bareMiami, offset);
+          else add(team, offset);
+        }
         return ' '.repeat(hit.length);
       });
     }
+    if (bareMiami !== -1 && bareMiamiIsUM(cleaned, found, otherMajor)) add(TEAMS_BY_KEY.get(UM_KEY)!, bareMiami);
   }
   // Settle bare shared nicknames: a candidate already named with its city wins; otherwise the
   // league the story's wording points to; otherwise skip it (better no panel than the wrong one).

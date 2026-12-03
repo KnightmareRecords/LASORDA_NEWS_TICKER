@@ -273,6 +273,13 @@ await test('UM only when the story is about Miami (Fla.): not Miami (OH), other 
   assert.equal(key("USF's undefeated season ended with a 31-24 loss to Miami."), null);
   assert.equal(key('Memphis suffered its first loss, falling 31-24 at Miami.'), null);
   assert.equal(key('Northern Arizona upset Arizona 70-65.'), null);
+  // A bare "Miami" needs a UM sign or another major program (2026-12-02: Puerto Rico Bowl was the RedHawks).
+  assert.equal(key('Delaware and Miami will play in the inaugural Puerto Rico Bowl.'), null);
+  assert.equal(key('Miami finished 8-4 and 6-2 in Mid-American Conference play; Delaware awaits in the bowl.'), null);
+  assert.equal(key('Grant Moser commits to Miami.'), null);
+  assert.equal(key('Grant Moser commits to Miami, picking the Hurricanes over Florida.'), 'ncaa-um');
+  assert.equal(key('Miami moves up to sixth in the ACC title race.'), 'ncaa-um');
+  assert.equal(key('Miami (FL) lands a four-star quarterback.'), 'ncaa-um');
   // Real Miami stories and majors with longer names still match.
   assert.equal(key("Miami star Malachi Toney has a high ankle sprain and will have surgery, sidelining the receiver for the game against Notre Dame."), 'ncaa-um');
   assert.equal(key('Miami beat Florida State 28-14 behind Carson Beck.'), 'ncaa-um');
