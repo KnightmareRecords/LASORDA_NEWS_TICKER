@@ -232,13 +232,11 @@ button, input { font: inherit; }
   padding-bottom: calc(var(--tab-h, 100vh) * .04);
   font-family: 'Ticker Display', var(--font-geist-sans), Arial, sans-serif; text-transform: uppercase; line-height: .9;
 }
-/* "BREAK THREE" on one line, both words the same size; a subtle glow behind the lettering. */
+/* "BREAK THREE" on one line, both words the same size. No glow: it smeared under eBay's video compression (2026-12-02). */
 .break-tab-label, .break-tab-number { font-size: calc(var(--tab-h, 100vh) * .56); letter-spacing: .08em; }
 .break-tab-label {
   color: var(--tab-accent, #ffb000);
-  text-shadow: 0 0 6px color-mix(in srgb, var(--tab-accent, #ffb000) 80%, transparent), 0 0 16px color-mix(in srgb, var(--tab-accent, #ffb000) 45%, transparent);
 }
 .break-tab-number {
   color: var(--tab-text, #fff);
-  text-shadow: 0 0 6px color-mix(in srgb, var(--tab-text, #fff) 55%, transparent), 0 0 18px color-mix(in srgb, var(--tab-accent, #ffb000) 70%, transparent);
 }
