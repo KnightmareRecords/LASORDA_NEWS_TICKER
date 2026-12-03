@@ -67,7 +67,8 @@ Note: `compatibility_date` must not be newer than what the installed wrangler su
 - Next feature work: not chosen yet — ask Jay.
 
 ## Change log
-- 2026-12-02: Break tab lettering glow removed (Jay: eBay's compression made it hard to read). **Not deployed.**
+- 2026-12-02 17:09 PT: AI hours check during the show: 41 AI lines, 0 waiting, no AI error.
+- 2026-12-02: Break tab lettering glow removed (Jay: eBay's compression made it hard to read). Deployed from the Mac during a live stream (version 848534ff); OBS shows it after a source refresh.
 - 2026-11-30: AI hours 2 PM–midnight Pacific so overnight news stops using up the AI allowance (20/20 tests; `audit-tests.mjs` `source()` now loads a fresh module each time). Deployed from the Mac (version 85a3b44e); first real test is the Dec 1 show. Known, not fixed: the feed cache is per Worker isolate, so feeds are fetched more often than every 15 min.
 - 2026-11-30: Break number resets to Break One daily at 9 AM Pacific (migration 0009 keeps the number showing when applied; 18/18 tests). Deployed from the Mac (version 165083af, 0009 applied).
 - 2026-11-18: Break tab moved into `/ticker` (Jay wanted one OBS layer): bar pinned to the top of the source, tab under it, OBS source 1080 × 110; break number rides on the `/api/advance` poll. Deployed from the Mac (version d78a58fc); Jay to set the OBS ticker source to 1080 × 110.
