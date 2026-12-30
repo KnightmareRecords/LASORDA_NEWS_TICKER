@@ -360,3 +360,37 @@ await test('outside AI hours no AI call is made, and saved AI lines still air', 
     assert.ok(texts.includes(calls ? 'Verstappen wins the Monaco race' : 'Verstappen wins the Monaco race on Sunday'), now);
   }
 });
+
+await test('countdown runs to 4 PM Pacific, summer, winter and clock-change days', async () => {
+  const { countdownState, secondsToStart } = await source('lib/countdown.ts');
+  const show = (iso) => { const { phase, clock } = countdownState(secondsToStart(Date.parse(iso))); return clock || phase; };
+  // Each show time in UTC: winter, summer, spring-forward day, fall-back day, New Year's Eve.
+  for (const start of ['2026-12-31T00:00:00Z', '2027-07-01T23:00:00Z', '2027-03-14T23:00:00Z', '2027-11-08T00:00:00Z', '2027-01-01T00:00:00Z']) {
+    const at = (seconds) => show(new Date(Date.parse(start) + seconds * 1000).toISOString());
+    assert.equal(at(-7 * 3600 - 1), 'off', start);
+    assert.equal(at(-7 * 3600), '7:00:00', start);
+    assert.equal(at(-3600), '1:00:00', start);
+    assert.equal(at(-3599), '59:59', start);
+    assert.equal(at(-0.5), '00:01', start);
+    assert.equal(at(0), 'live', start);
+    assert.equal(at(299.9), 'live', start);
+    assert.equal(at(300), 'off', start);
+    assert.equal(at(8 * 3600), 'off', start);
+  }
+});
+
+await test('countdown settings need the key, reject long wording, and never fail on air', async () => {
+  const writes = [];
+  const DB = { prepare: (sql) => ({ args: [], bind(...args) { this.args = args; return this; }, async run() { writes.push([sql, this.args]); }, async first() { throw new Error('database down'); } }) };
+  const { GET, POST } = await source('app/api/countdown/route.ts', { DB, ADMIN_TOKEN: 'secret' });
+  const down = await GET();
+  assert.equal(down.status, 200);
+  assert.equal((await down.json()).enabled, null);
+  const post = (body, key = 'secret') => POST(new Request('https://ticker.test/api/countdown', { method: 'POST', headers: { 'X-Admin-Key': key }, body: JSON.stringify(body) }));
+  assert.equal((await post({ enabled: true, text: 'Hi' }, 'wrong')).status, 401);
+  assert.equal((await post({ enabled: true, text: 'x'.repeat(33) })).status, 400);
+  assert.equal((await post({ text: 'Hi' })).status, 400);
+  assert.equal(writes.length, 0);
+  assert.deepEqual(await (await post({ enabled: false, text: '  ' })).json(), { enabled: false, text: 'Auctions start in' });
+  assert.deepEqual(writes.at(-1)[1], [0, 'Auctions start in']);
+});

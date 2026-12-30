@@ -1,0 +1,2 @@
+ALTER TABLE `ticker_settings` ADD `countdown_enabled` integer DEFAULT true NOT NULL;--> statement-breakpoint
+ALTER TABLE `ticker_settings` ADD `countdown_text` text DEFAULT 'Auctions start in' NOT NULL;

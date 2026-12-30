@@ -38,6 +38,10 @@ export const tickerSettings = sqliteTable('ticker_settings', {
   breakNumber: integer('break_number').notNull().default(0),
   /** When the break number was picked (ms). A pick from before the latest 9 AM Pacific shows as Break One. */
   breakSetAt: integer('break_set_at').notNull().default(0),
+  /** Show the daily countdown overlay (/countdown). */
+  countdownEnabled: integer('countdown_enabled', { mode: 'boolean' }).notNull().default(true),
+  /** The line above the countdown clock. */
+  countdownText: text('countdown_text').notNull().default('Auctions start in'),
   updatedAt: integer('updated_at').notNull().default(0),
 });
 

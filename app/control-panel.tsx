@@ -1,9 +1,10 @@
 'use client';
 
 import { FormEvent, useCallback, useEffect, useRef, useState, type RefObject } from 'react';
-import { ArrowDown, ArrowUp, Check, Copy, Download, ExternalLink, Eye, Hash, Image as ImageIcon, Megaphone, MonitorPlay, Palette, Plus, Radio, RefreshCw, Repeat, SkipForward, Smartphone, Sparkles, Trash2, Trophy, Upload, Zap } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, Copy, Download, ExternalLink, Eye, Hash, Image as ImageIcon, Megaphone, MonitorPlay, Palette, Plus, Radio, RefreshCw, Repeat, SkipForward, Smartphone, Sparkles, Timer, Trash2, Trophy, Upload, Zap } from 'lucide-react';
 import { AI_HOURS_LABEL } from '@/lib/ai-hours';
 import { BREAK_CHOICES } from '@/lib/break-number';
+import { DEFAULT_COUNTDOWN_TEXT, MAX_COUNTDOWN_TEXT } from '@/lib/countdown';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
@@ -492,6 +493,8 @@ export function ControlPanel() {
 
         <BreakControl adminKey={adminKey} onError={setError} />
 
+        <CountdownControl adminKey={adminKey} onError={setError} />
+
         <section className="grid gap-6 lg:grid-cols-[minmax(0,1.4fr)_minmax(320px,0.6fr)]">
           <div className="rounded-2xl border border-white/10 bg-[#101520] p-5 shadow-2xl shadow-black/20 sm:p-7">
             <div className="mb-5 flex items-center justify-between">
@@ -912,6 +915,97 @@ function BreakControl({ adminKey, onError }: { adminKey: string; onError: (messa
             <iframe key={number} title="Break tab preview" src={`/break?n=${number}`} width={300} height={50} className="absolute left-0 top-0 origin-top-left border-0" style={{ transform: 'scale(0.8)' }} />
           </div>
           {number === 0 && <p className="mt-1.5 text-xs text-slate-500">Blank: nothing shows.</p>}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/** Daily countdown to the 4 PM show: a separate OBS source (/countdown) with an on/off switch and its wording. */
+function CountdownControl({ adminKey, onError }: { adminKey: string; onError: (message: string) => void }) {
+  const [saved, setSaved] = useState<{ enabled: boolean; text: string } | null>(null);
+  const [text, setText] = useState('');
+  const [state, setState] = useState<'idle' | 'saving' | 'saved'>('idle');
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    const load = async () => {
+      try {
+        const response = await fetch('/api/countdown', { cache: 'no-store' });
+        const data = await response.json() as { enabled?: boolean | null; text?: string };
+        if (typeof data.enabled !== 'boolean') throw new Error('not loaded');
+        const wording = data.text ?? DEFAULT_COUNTDOWN_TEXT;
+        setSaved({ enabled: data.enabled, text: wording });
+        setText(wording);
+      } catch {
+        onError('The countdown settings could not be loaded. Refresh the page to try again.');
+      }
+    };
+    void load();
+  }, [onError]);
+
+  async function save(enabled: boolean, wording: string) {
+    setState('saving');
+    try {
+      const response = await fetch('/api/countdown', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Admin-Key': adminKey }, body: JSON.stringify({ enabled, text: wording }) });
+      if (!response.ok) throw new Error(await errorFrom(response, 'The countdown was not saved.'));
+      const data = await response.json() as { enabled: boolean; text: string };
+      setSaved(data);
+      // Flipping the switch must not wipe wording that is still being typed.
+      if (wording === text) setText(data.text);
+      setState('saved');
+      window.setTimeout(() => setState((current) => (current === 'saved' ? 'idle' : current)), 5500);
+    } catch (err) {
+      setState('idle');
+      onError(err instanceof Error ? err.message : 'The countdown was not saved.');
+    }
+  }
+
+  async function copyUrl() {
+    try {
+      await navigator.clipboard.writeText(`${window.location.origin}/countdown`);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      onError(`Copy this address by hand: ${window.location.origin}/countdown`);
+    }
+  }
+
+  const locked = !adminKey || !saved || state === 'saving';
+  return (
+    <section className="mb-6 rounded-2xl border border-white/10 bg-[#101520] p-5 sm:p-7">
+      <div className="flex flex-wrap items-start justify-between gap-5">
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2">
+            <Timer className="size-4 text-[#ffb000]" />
+            <h2 className="text-xl font-semibold">Show countdown</h2>
+            <Switch aria-label="Show the countdown on stream" className="ml-2" checked={saved?.enabled ?? false} disabled={locked} onCheckedChange={(enabled) => { if (saved) void save(enabled, saved.text); }} />
+          </div>
+          <p className="mt-1 text-sm text-slate-400">Counts down to 4 PM Pacific every day, starting at 9 AM. At 4 PM it says “We&apos;re live!” for 5 minutes, then disappears by itself.</p>
+          <form className="mt-4 max-w-md" onSubmit={(event) => { event.preventDefault(); if (saved) void save(saved.enabled, text); }}>
+            <label htmlFor="countdown-text" className="block text-xs font-medium text-slate-400">Words above the clock</label>
+            <div className="mt-1.5 flex gap-2">
+              <Input id="countdown-text" value={text} maxLength={MAX_COUNTDOWN_TEXT} placeholder={DEFAULT_COUNTDOWN_TEXT} disabled={locked} onChange={(event) => setText(event.target.value)} className="h-11 border-white/15 bg-[#151b27] text-white" />
+              <Button type="submit" disabled={locked || text === saved?.text} className="h-11 bg-[#ffb000] text-black hover:bg-[#ffc13b]">Save</Button>
+            </div>
+          </form>
+          <p className="mt-2 min-h-4 text-xs text-slate-500">
+            {!adminKey ? 'Enter your admin key (Custom headlines, below) to change it.' : state === 'saving' ? 'Saving…' : state === 'saved' ? 'Saved. On stream within 15 seconds.' : ''}
+          </p>
+          <Button variant="outline" className="mt-3 border-white/15 bg-white/5 text-white hover:bg-white/10" onClick={() => void copyUrl()}>
+            {copied ? <Check /> : <Copy />} {copied ? 'Copied' : 'Copy countdown URL'}
+          </Button>
+          <p className="mt-3 text-xs leading-5 text-slate-500">
+            Add it in OBS as its own Browser Source, 600 × 150, and drag it anywhere. To place it when the countdown isn&apos;t showing, add <code>?left=600</code> to the address for a 10-minute test, then take it off again.
+          </p>
+        </div>
+        <div className="w-[240px] shrink-0">
+          <p className="mb-1.5 text-xs text-slate-500">Preview</p>
+          <div className="relative h-[60px] w-[240px] overflow-hidden rounded-lg bg-[radial-gradient(circle_at_35%_25%,#26364c,#0b1018_65%)]">
+            {/* ?left= shows a sample clock at any time of day; reloaded whenever something is saved. */}
+            {saved?.enabled && <iframe key={saved.text} title="Countdown preview" src="/countdown?left=1200" width={600} height={150} className="absolute left-0 top-0 origin-top-left border-0" style={{ transform: 'scale(0.4)' }} />}
+          </div>
+          <p className="mt-1.5 text-xs text-slate-500">{saved && !saved.enabled ? 'Off: nothing shows.' : 'Sample time.'}</p>
         </div>
       </div>
     </section>
