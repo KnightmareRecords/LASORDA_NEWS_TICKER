@@ -42,6 +42,12 @@ export const tickerSettings = sqliteTable('ticker_settings', {
   countdownEnabled: integer('countdown_enabled', { mode: 'boolean' }).notNull().default(true),
   /** The line above the countdown clock. */
   countdownText: text('countdown_text').notNull().default('Auctions start in'),
+  /** Show start the countdown runs to, in minutes after midnight Pacific (960 = 4 PM). */
+  countdownStartMinutes: integer('countdown_start_minutes').notNull().default(960),
+  /** The countdown's own colors as JSON {accentColor, backgroundColor, textColor}; null = the ticker's colors. */
+  countdownColors: text('countdown_colors'),
+  /** How solid the countdown's background is, in percent (0 = see-through). */
+  countdownOpacity: integer('countdown_opacity').notNull().default(100),
   updatedAt: integer('updated_at').notNull().default(0),
 });
 

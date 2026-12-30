@@ -377,20 +377,53 @@ await test('countdown runs to 4 PM Pacific, summer, winter and clock-change days
     assert.equal(at(300), 'off', start);
     assert.equal(at(8 * 3600), 'off', start);
   }
+  // Other start times: evening, just before midnight (live runs past it), just after, and early on clock-change days.
+  for (const [start, minutes] of [
+    ['2026-12-31T02:30:00Z', 18 * 60 + 30], ['2027-01-01T07:58:00Z', 23 * 60 + 58], ['2027-01-01T08:00:00Z', 0], ['2027-07-02T07:01:00Z', 1],
+    ['2027-03-14T11:00:00Z', 4 * 60], ['2027-11-07T12:00:00Z', 4 * 60],
+  ]) {
+    const at = (seconds) => { const { phase, clock } = countdownState(secondsToStart(Date.parse(start) + seconds * 1000, minutes)); return clock || phase; };
+    for (const [seconds, want] of [[-7 * 3600 - 1, 'off'], [-7 * 3600, '7:00:00'], [-1, '00:01'], [0, 'live'], [299, 'live'], [300, 'off']]) assert.equal(at(seconds), want, `${start} ${seconds}`);
+  }
+  const { minutesToField, fieldToMinutes, minutesToLabel, appearsLabel } = await source('lib/countdown.ts');
+  for (let minutes = 0; minutes < 1440; minutes++) assert.equal(fieldToMinutes(minutesToField(minutes)), minutes);
+  assert.equal(fieldToMinutes(''), null);
+  assert.deepEqual([0, 720, 960, 1110].map(minutesToLabel), ['12:00 AM', '12:00 PM', '4:00 PM', '6:30 PM']);
+  assert.deepEqual([960, 60].map(appearsLabel), ['9:00 AM', '6:00 PM']);
 });
 
-await test('countdown settings need the key, reject long wording, and never fail on air', async () => {
+await test('countdown settings need the key, reject bad values, and never fail on air', async () => {
   const writes = [];
-  const DB = { prepare: (sql) => ({ args: [], bind(...args) { this.args = args; return this; }, async run() { writes.push([sql, this.args]); }, async first() { throw new Error('database down'); } }) };
+  let row = null;
+  const DB = { prepare: (sql) => ({ args: [], bind(...args) { this.args = args; return this; }, async run() { writes.push([sql, this.args]); }, async first() { if (!row) throw new Error('database down'); return row; } }) };
   const { GET, POST } = await source('app/api/countdown/route.ts', { DB, ADMIN_TOKEN: 'secret' });
   const down = await GET();
   assert.equal(down.status, 200);
   assert.equal((await down.json()).enabled, null);
   const post = (body, key = 'secret') => POST(new Request('https://ticker.test/api/countdown', { method: 'POST', headers: { 'X-Admin-Key': key }, body: JSON.stringify(body) }));
-  assert.equal((await post({ enabled: true, text: 'Hi' }, 'wrong')).status, 401);
-  assert.equal((await post({ enabled: true, text: 'x'.repeat(33) })).status, 400);
-  assert.equal((await post({ text: 'Hi' })).status, 400);
+  const own = { accentColor: '#ff0000', backgroundColor: '#000000', textColor: '#00ff00' };
+  assert.equal((await post({ enabled: true }, 'wrong')).status, 401);
+  for (const bad of [{}, { enabled: 'yes' }, { text: 'x'.repeat(33) }, { startMinutes: 1440 }, { startMinutes: -1 }, { startMinutes: 1.5 }, { startMinutes: '960' }, { ownColors: { ...own, textColor: 'red' } }, { ownColors: 'blue' }, { opacity: 101 }, { opacity: -1 }, { opacity: '50' }, { text: 'ok', startMinutes: null }]) {
+    assert.equal((await post(bad)).status, 400, JSON.stringify(bad));
+  }
   assert.equal(writes.length, 0);
-  assert.deepEqual(await (await post({ enabled: false, text: '  ' })).json(), { enabled: false, text: 'Auctions start in' });
-  assert.deepEqual(writes.at(-1)[1], [0, 'Auctions start in']);
+
+  const ticker = { accentColor: '#16b8fe', backgroundColor: '#0a0e16', textColor: '#ffffff' };
+  row = { enabled: 1, text: 'Hi', startMinutes: 1110, opacity: 0, ownColors: null, ...ticker };
+  // Only what is sent gets written.
+  await post({ enabled: false });
+  assert.deepEqual(writes.at(-1), ['UPDATE ticker_settings SET countdown_enabled = ? WHERE id = 1', [0]]);
+  await post({ text: '  ', startMinutes: 0, ownColors: own });
+  assert.deepEqual(writes.at(-1)[1], ['Auctions start in', 0, JSON.stringify(own)]);
+  await post({ opacity: 0 });
+  assert.deepEqual(writes.at(-1), ['UPDATE ticker_settings SET countdown_opacity = ? WHERE id = 1', [0]]);
+  assert.equal((await (await GET()).json()).opacity, 0);
+  await post({ ownColors: null });
+  assert.deepEqual(writes.at(-1)[1], [null]);
+  // Own colors win; without them, or if they are damaged, the ticker's colors are used.
+  for (const [stored, want] of [[null, ticker], ['{broken', ticker], [JSON.stringify(own), own]]) {
+    row.ownColors = stored;
+    const data = await (await GET()).json();
+    assert.deepEqual([data.accentColor, data.backgroundColor, data.textColor, data.startMinutes], [want.accentColor, want.backgroundColor, want.textColor, 1110]);
+  }
 });

@@ -1,37 +1,90 @@
 import { env } from 'cloudflare:workers';
 import { isAdmin, unauthorized } from '@/lib/admin-auth';
-import { DEFAULT_COUNTDOWN_TEXT, MAX_COUNTDOWN_TEXT } from '@/lib/countdown';
+import { DEFAULT_COUNTDOWN_TEXT, DEFAULT_START_MINUTES, MAX_COUNTDOWN_TEXT, type CountdownColors } from '@/lib/countdown';
 import { readJsonObject } from '@/lib/request-body';
 
 export const dynamic = 'force-dynamic';
 
 const noStore = { 'Cache-Control': 'no-store' };
+const defaultColors: CountdownColors = { accentColor: '#ffb000', backgroundColor: '#0a0e16', textColor: '#ffffff' };
+const isHex = (value: unknown): value is string => typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value);
 
-type Row = { enabled: number; text: string; accentColor: string; backgroundColor: string; textColor: string };
+type Row = CountdownColors & { enabled: number; text: string; startMinutes: number; opacity: number; ownColors: string | null };
 
-/** Countdown on/off, wording and colors, plus the server's clock. The /countdown overlay polls this. */
+/** Saved colors, or null when the countdown follows the ticker's colors. */
+function parseColors(value: unknown): CountdownColors | null {
+  try {
+    const data = (typeof value === 'string' ? JSON.parse(value) : value) as Partial<CountdownColors> | null;
+    if (!data || !isHex(data.accentColor) || !isHex(data.backgroundColor) || !isHex(data.textColor)) return null;
+    return { accentColor: data.accentColor, backgroundColor: data.backgroundColor, textColor: data.textColor };
+  } catch {
+    return null;
+  }
+}
+
+async function read() {
+  const row = await env.DB.prepare(
+    'SELECT countdown_enabled AS enabled, countdown_text AS text, countdown_start_minutes AS startMinutes, countdown_colors AS ownColors, countdown_opacity AS opacity, accent_color AS accentColor, background_color AS backgroundColor, text_color AS textColor FROM ticker_settings WHERE id = 1',
+  ).first<Row>();
+  const tickerColors = row ? { accentColor: row.accentColor, backgroundColor: row.backgroundColor, textColor: row.textColor } : defaultColors;
+  const ownColors = parseColors(row?.ownColors);
+  return {
+    enabled: row ? row.enabled !== 0 : true,
+    text: row?.text || DEFAULT_COUNTDOWN_TEXT,
+    startMinutes: row?.startMinutes ?? DEFAULT_START_MINUTES,
+    opacity: row?.opacity ?? 100,
+    // The colors to draw with, then what they are made of (for the control panel).
+    ...(ownColors ?? tickerColors),
+    ownColors,
+    tickerColors,
+    now: Date.now(),
+  };
+}
+
+/** Countdown settings plus the server's clock. The /countdown overlay polls this. */
 export async function GET() {
   try {
-    const row = await env.DB.prepare(
-      'SELECT countdown_enabled AS enabled, countdown_text AS text, accent_color AS accentColor, background_color AS backgroundColor, text_color AS textColor FROM ticker_settings WHERE id = 1',
-    ).first<Row>();
-    return Response.json({ ...row, enabled: row ? row.enabled !== 0 : true, text: row?.text || DEFAULT_COUNTDOWN_TEXT, now: Date.now() }, { headers: noStore });
+    return Response.json(await read(), { headers: noStore });
   } catch {
     // Never an error on air: the overlay keeps showing what it had.
     return Response.json({ enabled: null, now: Date.now() }, { headers: noStore });
   }
 }
 
-/** Control panel: turn the countdown on or off and set the line above the clock. */
+/** Control panel: change any of on/off, wording, start time, colors and background opacity. Anything left out stays as it was. */
 export async function POST(request: Request) {
   if (!isAdmin(request)) return unauthorized();
   const body = await readJsonObject(request);
-  if (typeof body.enabled !== 'boolean' || typeof body.text !== 'string' || body.text.trim().length > MAX_COUNTDOWN_TEXT) {
-    return Response.json({ error: `The countdown wording can be up to ${MAX_COUNTDOWN_TEXT} characters.` }, { status: 400, headers: noStore });
+  const changes: [column: string, value: string | number | null][] = [];
+  const reject = (error: string) => Response.json({ error }, { status: 400, headers: noStore });
+
+  if (body.enabled !== undefined) {
+    if (typeof body.enabled !== 'boolean') return reject('The countdown can only be on or off.');
+    changes.push(['countdown_enabled', body.enabled ? 1 : 0]);
   }
-  const text = body.text.trim() || DEFAULT_COUNTDOWN_TEXT;
+  if (body.text !== undefined) {
+    if (typeof body.text !== 'string' || body.text.trim().length > MAX_COUNTDOWN_TEXT) return reject(`The countdown wording can be up to ${MAX_COUNTDOWN_TEXT} characters.`);
+    changes.push(['countdown_text', body.text.trim() || DEFAULT_COUNTDOWN_TEXT]);
+  }
+  if (body.startMinutes !== undefined) {
+    const minutes = body.startMinutes;
+    if (typeof minutes !== 'number' || !Number.isInteger(minutes) || minutes < 0 || minutes >= 1440) return reject('Pick a valid start time.');
+    changes.push(['countdown_start_minutes', minutes]);
+  }
+  if (body.ownColors !== undefined) {
+    const colors = parseColors(body.ownColors);
+    if (body.ownColors !== null && !colors) return reject('Pick valid countdown colors.');
+    changes.push(['countdown_colors', colors && JSON.stringify(colors)]);
+  }
+  if (body.opacity !== undefined) {
+    const opacity = body.opacity;
+    if (typeof opacity !== 'number' || !Number.isInteger(opacity) || opacity < 0 || opacity > 100) return reject('Background opacity must be 0–100%.');
+    changes.push(['countdown_opacity', opacity]);
+  }
+  if (!changes.length) return reject('Nothing to change.');
+
   // Make sure the settings row exists (fresh database), then save.
   await env.DB.prepare('INSERT OR IGNORE INTO ticker_settings (id, updated_at) VALUES (1, ?)').bind(Date.now()).run();
-  await env.DB.prepare('UPDATE ticker_settings SET countdown_enabled = ?, countdown_text = ? WHERE id = 1').bind(body.enabled ? 1 : 0, text).run();
-  return Response.json({ enabled: body.enabled, text }, { headers: noStore });
+  await env.DB.prepare(`UPDATE ticker_settings SET ${changes.map(([column]) => `${column} = ?`).join(', ')} WHERE id = 1`).bind(...changes.map(([, value]) => value)).run();
+  return Response.json(await read(), { headers: noStore });
 }
