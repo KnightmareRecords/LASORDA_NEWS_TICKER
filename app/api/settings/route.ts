@@ -1,6 +1,8 @@
 import { env } from 'cloudflare:workers';
 import { isAdmin, unauthorized } from '@/lib/admin-auth';
 import { joinFeedList, MAX_FEEDS, parseFeedList } from '@/lib/feeds';
+import { POSITIONS } from '@/lib/countdown-layout';
+import { BAR_HEIGHT, BAR_WIDTH, TEXT_SIZE } from '@/lib/ticker-size';
 import { readJsonObject } from '@/lib/request-body';
 
 export const dynamic = 'force-dynamic';
@@ -12,6 +14,9 @@ const defaults = {
   fontFamily: 'Geist',
   fontSize: 25,
   scrollSpeed: 90,
+  barHeight: 0,
+  barWidth: 0,
+  barPosition: 'top',
   feedUrl: 'https://www.espn.com/espn/rss/news',
   feedLabel: 'SPORTS',
   aiSummaries: true,
@@ -44,11 +49,27 @@ const isSafeFeedUrl = (value: unknown): value is string => {
   }
 };
 
-export async function GET() {
+async function read() {
   const row = await env.DB.prepare(
-    'SELECT accent_color AS accentColor, background_color AS backgroundColor, text_color AS textColor, font_family AS fontFamily, font_size AS fontSize, scroll_speed AS scrollSpeed, feed_url AS feedUrl, feed_label AS feedLabel, ai_summaries AS aiSummaries, segment_seconds AS segmentSeconds, promo_seconds AS promoSeconds, scores_enabled AS scoresEnabled FROM ticker_settings WHERE id = 1',
+    'SELECT accent_color AS accentColor, background_color AS backgroundColor, text_color AS textColor, font_family AS fontFamily, font_size AS fontSize, scroll_speed AS scrollSpeed, bar_height AS barHeight, bar_width AS barWidth, bar_position AS barPosition, feed_url AS feedUrl, feed_label AS feedLabel, ai_summaries AS aiSummaries, segment_seconds AS segmentSeconds, promo_seconds AS promoSeconds, scores_enabled AS scoresEnabled FROM ticker_settings WHERE id = 1',
   ).first<Record<string, unknown>>();
-  return Response.json(row ? { ...row, aiSummaries: row.aiSummaries !== 0, scoresEnabled: row.scoresEnabled !== 0 } : defaults, { headers: { 'Cache-Control': 'no-store' } });
+  return row ? { ...row, aiSummaries: row.aiSummaries !== 0, scoresEnabled: row.scoresEnabled !== 0 } : defaults;
+}
+
+export async function GET() {
+  return Response.json(await read(), { headers: { 'Cache-Control': 'no-store' } });
+}
+
+/** Ticker size changes in this request. Missing or invalid ones are left out, so they keep their saved value. */
+function sizeChanges(body: Record<string, unknown>) {
+  const changes: [column: string, value: string | number][] = [];
+  for (const [key, column, range] of [['barHeight', 'bar_height', BAR_HEIGHT], ['barWidth', 'bar_width', BAR_WIDTH]] as const) {
+    const value = body[key];
+    if (value === 0 || inRange(value, range.min, range.max)) changes.push([column, Math.round(value)]);
+  }
+  const position = POSITIONS.find((name) => name === body.barPosition);
+  if (position) changes.push(['bar_position', position]);
+  return changes;
 }
 
 export async function PATCH(request: Request) {
@@ -69,7 +90,7 @@ export async function PATCH(request: Request) {
     backgroundColor: isHex(body.backgroundColor) ? body.backgroundColor : defaults.backgroundColor,
     textColor: isHex(body.textColor) ? body.textColor : defaults.textColor,
     fontFamily: typeof body.fontFamily === 'string' && fonts.includes(body.fontFamily) ? body.fontFamily : defaults.fontFamily,
-    fontSize: typeof body.fontSize === 'number' && body.fontSize >= 18 && body.fontSize <= 36 ? Math.round(body.fontSize) : defaults.fontSize,
+    fontSize: typeof body.fontSize === 'number' && body.fontSize >= TEXT_SIZE.min && body.fontSize <= TEXT_SIZE.max ? Math.round(body.fontSize) : defaults.fontSize,
     scrollSpeed: typeof body.scrollSpeed === 'number' && body.scrollSpeed >= 30 && body.scrollSpeed <= 180 ? Math.round(body.scrollSpeed) : defaults.scrollSpeed,
     feedUrl: joinFeedList(feedUrls),
     feedLabel: typeof body.feedLabel === 'string' && body.feedLabel.trim() ? body.feedLabel.trim().slice(0, 18).toUpperCase() : defaults.feedLabel,
@@ -86,5 +107,9 @@ export async function PATCH(request: Request) {
        scroll_speed = excluded.scroll_speed, feed_url = excluded.feed_url, feed_label = excluded.feed_label, ai_summaries = excluded.ai_summaries,
        segment_seconds = excluded.segment_seconds, promo_seconds = excluded.promo_seconds, scores_enabled = excluded.scores_enabled, updated_at = excluded.updated_at`,
   ).bind(settings.accentColor, settings.backgroundColor, settings.textColor, settings.fontFamily, settings.fontSize, settings.scrollSpeed, settings.feedUrl, settings.feedLabel, settings.aiSummaries ? 1 : 0, settings.segmentSeconds, settings.promoSeconds, settings.scoresEnabled ? 1 : 0, Date.now()).run();
-  return Response.json(settings);
+  const size = sizeChanges(body);
+  if (size.length) {
+    await env.DB.prepare(`UPDATE ticker_settings SET ${size.map(([column]) => `${column} = ?`).join(', ')} WHERE id = 1`).bind(...size.map(([, value]) => value)).run();
+  }
+  return Response.json(await read());
 }

@@ -1,13 +1,13 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Check, Copy, Timer } from 'lucide-react';
+import { Check, Copy, ExternalLink, Timer } from 'lucide-react';
 import { CountdownBox } from '@/app/countdown/countdown-box';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
-import { appearsLabel, DEFAULT_COUNTDOWN_TEXT, fieldToMinutes, MAX_COUNTDOWN_TEXT, minutesToField, minutesToLabel, type CountdownColors } from '@/lib/countdown';
+import { appearsLabel, countdownState, DEFAULT_COUNTDOWN_TEXT, fieldToMinutes, MAX_COUNTDOWN_TEXT, minutesToField, minutesToLabel, secondsToStart, type CountdownColors } from '@/lib/countdown';
 import { HEIGHT_RANGE, POSITIONS, WIDTH_RANGE, type CountdownPosition } from '@/lib/countdown-layout';
 
 /** The parts of the box's look that save exactly as they are edited. */
@@ -27,6 +27,23 @@ const lookOf = ({ opacity, width, height, position }: Look): Look => ({ opacity,
 
 const draftOf = (saved: Saved): Draft => ({ text: saved.text, time: minutesToField(saved.startMinutes), ...lookOf(saved), ownColors: saved.ownColors });
 const sameDraft = (a: Draft, b: Draft) => a.text === b.text && a.time === b.time && a.opacity === b.opacity && a.width === b.width && a.height === b.height && a.position === b.position && COLOR_FIELDS.every(([key]) => a.ownColors?.[key] === b.ownColors?.[key]);
+
+/** What viewers see right now, so an empty overlay outside its hours doesn't look broken. */
+function StreamStatus({ enabled, startMinutes }: { enabled: boolean; startMinutes: number }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const { phase, clock } = countdownState(secondsToStart(now, startMinutes));
+  const showing = enabled && phase !== 'off';
+  const status = !enabled ? 'Turned off' : phase === 'counting' ? `Showing, ${clock} left` : phase === 'live' ? 'Showing “We\'re live!”' : `Hidden until ${appearsLabel(startMinutes)} Pacific`;
+  return (
+    <p className="mt-3 text-xs">
+      <span className={`rounded-full px-2.5 py-1 font-semibold tabular-nums ${showing ? 'bg-emerald-400/10 text-emerald-300' : 'bg-white/5 text-slate-300'}`}>Right now: {status}</span>
+    </p>
+  );
+}
 
 /** Daily countdown to the show: a separate OBS source (/countdown) with on/off, wording, start time and colors. */
 export function CountdownControl({ adminKey, onError }: { adminKey: string; onError: (message: string) => void }) {
@@ -97,6 +114,8 @@ export function CountdownControl({ adminKey, onError }: { adminKey: string; onEr
             {saved && `Counts down to ${minutesToLabel(saved.startMinutes)} Pacific every day, starting at ${appearsLabel(saved.startMinutes)}. Then it says “We're live!” for 5 minutes and disappears by itself.`}
           </p>
 
+          {saved && <StreamStatus enabled={saved.enabled} startMinutes={saved.startMinutes} />}
+
           <div className="mt-4 grid max-w-xl gap-3 sm:grid-cols-[minmax(0,1fr)_170px]">
             <div>
               <label htmlFor="countdown-text" className="block text-xs font-medium text-slate-400">Words above the clock</label>
@@ -157,6 +176,9 @@ export function CountdownControl({ adminKey, onError }: { adminKey: string; onEr
             <Button type="submit" disabled={locked || !unsaved || minutes === null} className="h-10 bg-[#ffb000] text-black hover:bg-[#ffc13b]">Save countdown</Button>
             <Button type="button" variant="outline" className="h-10 border-white/15 bg-white/5 text-white hover:bg-white/10" onClick={() => void copyUrl()}>
               {copied ? <Check /> : <Copy />} {copied ? 'Copied' : 'Copy countdown URL'}
+            </Button>
+            <Button type="button" variant="outline" title="Opens a 10-minute sample countdown with the saved settings, at any time of day" className="h-10 border-white/15 bg-white/5 text-white hover:bg-white/10" onClick={() => window.open('/countdown?left=600', '_blank')}>
+              Open test countdown <ExternalLink />
             </Button>
           </div>
           <p className="mt-2 min-h-4 text-xs text-slate-500">

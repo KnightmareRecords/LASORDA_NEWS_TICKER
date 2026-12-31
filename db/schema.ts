@@ -22,6 +22,10 @@ export const tickerSettings = sqliteTable('ticker_settings', {
   fontFamily: text('font_family').notNull().default('Geist'),
   fontSize: integer('font_size').notNull().default(25),
   scrollSpeed: integer('scroll_speed').notNull().default(90),
+  /** Ticker bar size in px (0 = automatic: height from the text size, full source width) and position in the source. */
+  barHeight: integer('bar_height').notNull().default(0),
+  barWidth: integer('bar_width').notNull().default(0),
+  barPosition: text('bar_position').notNull().default('top'),
   feedUrl: text('feed_url').notNull().default('https://news.google.com/rss/topics/CAAqKggKIiRDQkFTRlFvSUwyMHZNRFp1ZEdvU0JXVnVMVlZUR2dKVlV5Z0FQAQ?hl=en-US&gl=US&ceid=US:en'),
   feedLabel: text('feed_label').notNull().default('SPORTS'),
   /** Rewrite feed stories into short ticker lines with Cloudflare Workers AI (1 = on). */

@@ -67,11 +67,9 @@ button, input { font: inherit; }
 }
 
 .ticker-shell {
-  /* Bar height follows the text size setting: 25px text → ~42px bar. */
-  --bar-h: calc(var(--ticker-size, 25px) * 1.68);
   --slant: calc(var(--bar-h) * .27);
-  /* Pinned to the top of the browser source; the break tab hangs below it (source 1080 × 110). */
-  position: fixed;
+  /* The top of .ticker-frame; the break tab hangs below it. */
+  position: absolute;
   top: 0; left: 0; right: 0;
   height: var(--bar-h);
   display: flex;
@@ -110,11 +108,11 @@ button, input { font: inherit; }
 /* Height-driven with width:auto and object-fit:contain, so the logo always keeps its proportions. */
 .ticker-brand img { display: block; height: 72%; width: auto; max-width: 100%; object-fit: contain; }
 .live-dot { width: 9px; height: 9px; border-radius: 50%; background: #d0002a; box-shadow: 0 0 0 5px rgb(208 0 42 / 14%); }
-.ticker-window { position: relative; z-index: 1; min-width: 0; flex: 1; margin-left: calc(var(--slant) * -1); padding-left: var(--slant); overflow: hidden; background: color-mix(in srgb, var(--ticker-background, #0a0e16) 97%, transparent); border-block: 2px solid var(--ticker-accent, #ffb000); }
+.ticker-window { position: relative; z-index: 1; min-width: 0; flex: 1; margin-left: calc(var(--slant) * -1); padding-left: var(--slant); overflow: hidden; background: color-mix(in srgb, var(--ticker-background, #0a0e16) 97%, transparent); border-block: calc(2px * var(--grow, 1)) solid var(--ticker-accent, #ffb000); }
 .ticker-track { display: flex; width: max-content; height: 100%; animation: ticker-scroll var(--ticker-duration, 140s) linear infinite; will-change: transform; }
 .ticker-group { display: flex; align-items: center; flex-shrink: 0; }
 .ticker-unit { display: flex; align-items: center; flex-shrink: 0; }
-.ticker-item { display: inline-flex; align-items: center; gap: 12px; padding-left: 22px; white-space: nowrap; font-size: var(--ticker-size, 25px); font-weight: 650; letter-spacing: -.02em; }
+.ticker-item { display: inline-flex; align-items: center; gap: calc(12px * var(--grow, 1)); padding-left: calc(22px * var(--grow, 1)); white-space: nowrap; font-size: var(--ticker-size, 25px); font-weight: 650; letter-spacing: -.02em; }
 .ticker-item strong { color: var(--ticker-accent, #ffb000); font-size: calc(var(--ticker-size, 25px) * .46); letter-spacing: .14em; }
 .ticker-item strong.source-live { border-radius: 3px; background: var(--ticker-accent, #ffb000); color: #090c12; padding: .25em .5em; }
 .ticker-team {
@@ -136,7 +134,7 @@ button, input { font: inherit; }
 .ticker-house img { display: block; height: 100%; width: auto; object-fit: contain; }
 .ticker-team-logo { height: 1.05em; width: auto; max-width: 2.2em; margin-right: .4em; object-fit: contain; }
 .ticker-tag { border-radius: 3px; background: #d0002a; color: #fff; padding: .25em .5em; font-size: calc(var(--ticker-size, 25px) * .46); font-style: normal; font-weight: 800; letter-spacing: .12em; }
-.ticker-item i { width: 5px; height: 5px; margin-left: 14px; border-radius: 50%; background: #607087; }
+.ticker-item i { width: calc(5px * var(--grow, 1)); height: calc(5px * var(--grow, 1)); margin-left: calc(14px * var(--grow, 1)); border-radius: 50%; background: #607087; }
 .ticker-empty { display: flex; height: 100%; align-items: center; padding-left: 22px; font-size: calc(var(--ticker-size, 25px) * .7); font-weight: 700; letter-spacing: .08em; color: color-mix(in srgb, var(--ticker-text, #fff) 60%, transparent); }
 
 /* "Dip" transitions between segments and promos: the old layer fades all the way out in the first
@@ -146,24 +144,26 @@ button, input { font: inherit; }
 @keyframes layer-in { 0%, 45% { opacity: 0; } 100% { opacity: 1; } }
 .ticker-stage {
   position: fixed; inset: 0;
-  /* Shared sizes: the bar (also set on .ticker-shell) and the break tab under it (50px under a 60px bar). */
-  --bar-h: calc(var(--ticker-size, 25px) * 1.68);
-  --tab-h: calc(var(--bar-h) * .83);
+  /* --bar-h, --bar-w, --bar-top, --ticker-size and --grow come from lib/ticker-size.ts.
+     The break tab is 50px under a 60px bar, and never wider than three quarters of the bar. */
+  --tab-h: min(calc(var(--bar-h) * .83), calc(var(--bar-w) / 8));
   --tab-accent: var(--ticker-accent, #ffb000); --tab-bg: var(--ticker-background, #0a0e16); --tab-text: var(--ticker-text, #fff);
 }
-.ticker-break { position: fixed; top: var(--bar-h); left: 50%; width: calc(var(--tab-h) * 6); height: var(--tab-h); transform: translateX(-50%); pointer-events: none; }
+/* Bar + break tab together, placed inside the browser source. */
+.ticker-frame { position: absolute; top: var(--bar-top); left: calc((100vw - var(--bar-w)) / 2); width: var(--bar-w); height: calc(var(--bar-h) + var(--tab-h)); }
+.ticker-break { position: absolute; top: var(--bar-h); left: 50%; width: calc(var(--tab-h) * 6); height: var(--tab-h); transform: translateX(-50%); pointer-events: none; }
 /* The whole bar under a full-size banner: hides in the first half, comes back in the second half. */
 .ticker-shell { transition: opacity calc(var(--fade-ms, 1400ms) * .55) ease-in-out calc(var(--fade-ms, 1400ms) * .45); }
 .ticker-shell.is-hidden { opacity: 0; transition: opacity calc(var(--fade-ms, 1400ms) * .5) ease-in-out 0s; }
 .strip-layer { position: absolute; inset: 0 0 0 var(--slant); }
-/* Uploaded banners: a 60px band centered on the bar (the bar is pinned to the top of the source). */
-.media-layer { position: fixed; left: 0; right: 0; top: calc(var(--bar-h) / 2); height: 60px; transform: translateY(-50%); overflow: hidden; }
+/* Uploaded banners: a 60px band centered on the bar (the bar is at the top of its frame). */
+.media-layer { position: absolute; left: 0; right: 0; top: calc(var(--bar-h) / 2); height: 60px; transform: translateY(-50%); overflow: hidden; }
 .strip-layer.is-entering, .media-layer.is-entering { animation: layer-in var(--fade-ms, 1400ms) ease-in-out both; }
 .strip-layer.is-leaving, .media-layer.is-leaving { animation: layer-out var(--fade-ms, 1400ms) ease-in-out both; }
 
 /* Scores segment */
-.score-item { gap: 10px; }
-.score-side { display: inline-flex; align-items: center; gap: 8px; }
+.score-item { gap: calc(10px * var(--grow, 1)); }
+.score-side { display: inline-flex; align-items: center; gap: calc(8px * var(--grow, 1)); }
 .score-side.is-dim { opacity: .55; }
 .score-team {
   display: inline-flex;

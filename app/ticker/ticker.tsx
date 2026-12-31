@@ -6,6 +6,7 @@ import type { ScoreItem, ScoreSide } from '@/lib/scores';
 import type { Promo } from '@/lib/promos';
 import { createJsonPoller, createSceneWaiter } from '@/lib/ticker-runtime';
 import { breakWord } from '@/lib/break-number';
+import { barStyle, type BarSize } from '@/lib/ticker-size';
 import { BreakTabGraphic } from '@/app/break/break-tab';
 
 // Live-stream rule for this file: nothing that breaks (feed, scores, a promo file, a render bug)
@@ -44,12 +45,11 @@ function Brand() {
   );
 }
 
-type TickerSettings = {
+type TickerSettings = BarSize & {
   accentColor: string;
   backgroundColor: string;
   textColor: string;
   fontFamily: string;
-  fontSize: number;
   scrollSpeed: number;
   feedUrl: string;
   feedLabel: string;
@@ -65,6 +65,9 @@ const defaultSettings: TickerSettings = {
   fontFamily: 'Geist',
   fontSize: 25,
   scrollSpeed: 90,
+  barHeight: 0,
+  barWidth: 0,
+  barPosition: 'top',
   feedUrl: '',
   feedLabel: 'SPORTS',
   segmentSeconds: 180,
@@ -492,7 +495,7 @@ export function Ticker() {
     if (group.firstElementChild) observer.observe(group.firstElementChild);
     window.addEventListener('resize', measure);
     return () => { observer.disconnect(); window.removeEventListener('resize', measure); };
-  }, [ready, segment, scene.run, headlines, games, view.scrollSpeed, view.fontSize, view.fontFamily]);
+  }, [ready, segment, scene.run, headlines, games, view.scrollSpeed, view.fontSize, view.fontFamily, view.barHeight, view.barWidth]);
 
   if (!ready) return null;
 
@@ -501,7 +504,7 @@ export function Ticker() {
     '--ticker-background': view.backgroundColor,
     '--ticker-text': view.textColor,
     '--ticker-font': view.fontFamily === 'Geist' ? 'var(--font-geist-sans)' : view.fontFamily,
-    '--ticker-size': `${view.fontSize}px`,
+    ...barStyle(view),
     '--fade-ms': `${FADE_MS}ms`,
   } as CSSProperties;
 
@@ -551,15 +554,17 @@ export function Ticker() {
 
   return (
     <div className="ticker-stage" style={shellStyle}>
-      {/* The bar fades out under a full-size media promo and back in after it. */}
-      <main className={`ticker-shell${isMediaPromo(scene) ? ' is-hidden' : ''}`} aria-label="Live sports ticker">
-        <Brand />
-        <div className="ticker-window">{stripLayers}</div>
-      </main>
-      {mediaLayers}
-      {/* Break tab hangs under the bar. Needs the OBS source to be taller than the bar (1080 × 110). */}
-      <div className="ticker-break">
-        <BreakTabGraphic word={breakWord(breakNumber)} shown={breakShown} />
+      <div className="ticker-frame">
+        {/* The bar fades out under a full-size media promo and back in after it. */}
+        <main className={`ticker-shell${isMediaPromo(scene) ? ' is-hidden' : ''}`} aria-label="Live sports ticker">
+          <Brand />
+          <div className="ticker-window">{stripLayers}</div>
+        </main>
+        {mediaLayers}
+        {/* Break tab hangs under the bar. Needs the OBS source to be taller than the bar (1080 × 110). */}
+        <div className="ticker-break">
+          <BreakTabGraphic word={breakWord(breakNumber)} shown={breakShown} />
+        </div>
       </div>
     </div>
   );

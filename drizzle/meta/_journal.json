@@ -92,6 +92,13 @@
       "when": 1798674935658,
       "tag": "0012_countdown_size",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "6",
+      "when": 1798675831162,
+      "tag": "0013_ticker_size",
+      "breakpoints": true
     }
   ]
 }

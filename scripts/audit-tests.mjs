@@ -447,3 +447,35 @@ await test('countdown words and clock fit every box size, side by side in long t
   assert.equal(layoutCountdown(1080, 60, 8, 4.8).inline, true);
   assert.equal(layoutCountdown(300, 300, 8, 4.8).inline, false);
 });
+
+await test('ticker size: untouched settings keep the old look; text always fits the bar', async () => {
+  const { barStyle, barHeightOf, maxTextFor, textForHeight, previewSourceHeight, BAR_HEIGHT } = await source('lib/ticker-size.ts');
+  for (const fontSize of [18, 25, 36]) {
+    const size = { fontSize, barHeight: 0, barWidth: 0, barPosition: 'top' };
+    assert.deepEqual(barStyle(size), { '--ticker-size': `${fontSize}px`, '--bar-h': 'calc(var(--ticker-size, 25px) * 1.68)', '--bar-w': '100vw', '--bar-top': '0px', '--grow': '1' });
+    assert.equal(previewSourceHeight(size), 110);
+  }
+  assert.equal(barHeightOf({ fontSize: 25, barHeight: 0 }), 42);
+  for (let height = BAR_HEIGHT.min; height <= BAR_HEIGHT.max; height++) {
+    assert.ok(textForHeight(height) <= maxTextFor(height) && maxTextFor(height) * 1.35 <= height, String(height));
+    // Bar plus break tab always fits the 300-tall source.
+    assert.ok(height * 1.83 <= 300);
+    // Oversized saved text is held to what fits.
+    assert.equal(barStyle({ fontSize: 96, barHeight: height, barWidth: 0, barPosition: 'top' })['--ticker-size'], `${maxTextFor(height)}px`);
+  }
+});
+
+await test('saving ticker settings keeps the size when an older page leaves it out', async () => {
+  const writes = [];
+  const DB = { prepare: (sql) => ({ args: [], bind(...args) { this.args = args; return this; }, async run() { writes.push([sql, this.args]); }, async first() { return { fontSize: 36, barHeight: 100, aiSummaries: 1, scoresEnabled: 0 }; } }) };
+  const { PATCH } = await source('app/api/settings/route.ts', { DB, ADMIN_TOKEN: 'secret' });
+  const save = async (body) => { writes.length = 0; return PATCH(new Request('https://ticker.test/api/settings', { method: 'PATCH', headers: { 'X-Admin-Key': 'secret' }, body: JSON.stringify({ feedUrl: 'https://example.com/rss', ...body }) })); };
+  const answer = await (await save({ fontSize: 60 })).json();
+  assert.equal(writes.length, 1);
+  assert.ok(writes[0][1].includes(60));
+  assert.deepEqual([answer.barHeight, answer.aiSummaries, answer.scoresEnabled], [100, true, false]);
+  await save({ barHeight: 0, barWidth: 900, barPosition: 'bottom' });
+  assert.deepEqual(writes[1], ['UPDATE ticker_settings SET bar_height = ?, bar_width = ?, bar_position = ? WHERE id = 1', [0, 900, 'bottom']]);
+  await save({ barHeight: 161, barWidth: 599, barPosition: 'left; DROP' });
+  assert.equal(writes.length, 1);
+});

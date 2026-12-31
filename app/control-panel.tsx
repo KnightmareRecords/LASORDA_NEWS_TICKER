@@ -5,6 +5,8 @@ import { ArrowDown, ArrowUp, Check, Copy, Download, ExternalLink, Eye, Hash, Ima
 import { AI_HOURS_LABEL } from '@/lib/ai-hours';
 import { BREAK_CHOICES } from '@/lib/break-number';
 import { CountdownControl } from '@/app/countdown-control';
+import { TickerSizeControls } from '@/app/ticker-size-controls';
+import { previewSourceHeight, type BarSize } from '@/lib/ticker-size';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
@@ -42,12 +44,11 @@ type CustomHeadline = {
   createdAt: number;
 };
 
-type TickerSettings = {
+type TickerSettings = BarSize & {
   accentColor: string;
   backgroundColor: string;
   textColor: string;
   fontFamily: string;
-  fontSize: number;
   scrollSpeed: number;
   feedUrl: string;
   feedLabel: string;
@@ -76,6 +77,9 @@ const defaultSettings: TickerSettings = {
   fontFamily: 'Geist',
   fontSize: 25,
   scrollSpeed: 90,
+  barHeight: 0,
+  barWidth: 0,
+  barPosition: 'top',
   feedUrl: 'https://www.espn.com/espn/rss/news',
   feedLabel: 'SPORTS',
   aiSummaries: true,
@@ -487,6 +491,7 @@ export function ControlPanel() {
           frameRef={previewRef}
           adminKey={adminKey}
           onError={setError}
+          sourceHeight={previewSourceHeight(settings)}
           unsaved={JSON.stringify(settings) !== JSON.stringify(savedSettings)}
           feedChanged={settings.feedUrl !== savedSettings.feedUrl || settings.feedLabel !== savedSettings.feedLabel}
         />
@@ -759,7 +764,7 @@ export function ControlPanel() {
                   </label>
                 ))}
               </div>
-              <div className="mt-4 grid grid-cols-2 gap-3">
+              <div className="mt-4">
                 <label className="text-xs font-medium text-slate-400">
                   Font
                   <Select value={settings.fontFamily} onValueChange={(value) => setSettings((current) => ({ ...current, fontFamily: value || 'Geist' }))}>
@@ -769,16 +774,8 @@ export function ControlPanel() {
                     </SelectContent>
                   </Select>
                 </label>
-                <label className="text-xs font-medium text-slate-400">
-                  Text size
-                  <Select value={String(settings.fontSize)} onValueChange={(value) => setSettings((current) => ({ ...current, fontSize: Number(value || 25) }))}>
-                    <SelectTrigger className="mt-2 h-10 w-full border-white/10 bg-white/5 text-white"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      {[20, 22, 25, 28, 32, 36].map((size) => <SelectItem key={size} value={String(size)}>{size}px</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                </label>
               </div>
+              <TickerSizeControls size={settings} onChange={(changes) => setSettings((current) => ({ ...current, ...changes }))} />
               <div className="mt-5">
                 <div className="flex items-center justify-between gap-3">
                   <label htmlFor="scroll-speed" className="text-xs font-medium text-slate-400">Scroll speed</label>
@@ -805,7 +802,7 @@ export function ControlPanel() {
               <h2 className="font-semibold">OBS setup</h2>
               <ol className="mt-4 space-y-3 text-sm leading-6 text-slate-400">
                 <li><span className="mr-2 font-mono text-[#ffb000]">01</span> Add a Browser Source to your scene.</li>
-                <li><span className="mr-2 font-mono text-[#ffb000]">02</span> Use the ticker URL and set the width to your canvas width (1080 for a vertical 1080 × 1920 stream, 1920 for horizontal) and the height to 110. The bar sits at the top of the source and the break tab hangs under it; drag the source wherever you want it on screen. A smaller text size makes it slimmer.</li>
+                <li><span className="mr-2 font-mono text-[#ffb000]">02</span> Use the ticker URL and set the width to your canvas width (1080 for a vertical 1080 × 1920 stream, 1920 for horizontal) and the height to 110, or 300 if you want room to resize the ticker from here. The break tab hangs under the bar; drag the source wherever you want it on screen.</li>
                 <li><span className="mr-2 font-mono text-[#ffb000]">03</span> Position it along the bottom edge.</li>
               </ol>
               <div className="mt-5 rounded-lg border border-emerald-400/15 bg-emerald-400/[0.06] px-3 py-2 text-xs leading-5 text-emerald-200/80">The overlay background is transparent. News headlines refresh every 15 minutes; your custom changes reach OBS within 15 seconds.</div>
@@ -829,8 +826,6 @@ const STAGES = {
 } as const;
 type StageShape = keyof typeof STAGES;
 const VISIBLE_HEIGHT = 360;
-/** OBS browser source height: the 60px bar plus the 50px break tab under it. */
-const TICKER_SOURCE_HEIGHT = 110;
 
 /** "Break #" tab under the ticker: one dropdown, saved the moment it changes (on stream within 5 s). */
 function BreakControl({ adminKey, onError }: { adminKey: string; onError: (message: string) => void }) {
@@ -905,7 +900,7 @@ function BreakControl({ adminKey, onError }: { adminKey: string; onError: (messa
             {!adminKey ? 'Enter your admin key (Custom headlines, below) to change it.' : state === 'saving' ? 'Saving…' : state === 'saved' ? 'Saved — on stream within 5 seconds.' : ''}
           </p>
           <p className="mt-3 text-xs leading-5 text-slate-500">
-            Shown by the ticker itself, under the bar. Your OBS ticker source needs to be 110 tall (1080 × 110) for it to show.
+            Shown by the ticker itself, under the bar. Your OBS ticker source needs to be at least 110 tall (1080 × 110) for it to show, or 300 if you made the ticker bigger.
           </p>
         </div>
         <div className="w-[240px] shrink-0">
@@ -921,7 +916,7 @@ function BreakControl({ adminKey, onError }: { adminKey: string; onError: (messa
   );
 }
 
-function PreviewStage({ frameRef, unsaved, feedChanged, adminKey, onError }: { frameRef: RefObject<HTMLIFrameElement | null>; unsaved: boolean; feedChanged: boolean; adminKey: string; onError: (message: string) => void }) {
+function PreviewStage({ frameRef, unsaved, feedChanged, adminKey, onError, sourceHeight }: { sourceHeight: number; frameRef: RefObject<HTMLIFrameElement | null>; unsaved: boolean; feedChanged: boolean; adminKey: string; onError: (message: string) => void }) {
   const boxRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(0.5);
   const [skip, setSkip] = useState<'idle' | 'sending' | 'sent'>('idle');
@@ -1009,10 +1004,10 @@ function PreviewStage({ frameRef, unsaved, feedChanged, adminKey, onError }: { f
           title="Ticker preview"
           src="/ticker?preview=1"
           width={stage.width}
-          height={TICKER_SOURCE_HEIGHT}
+          height={sourceHeight}
           className="absolute left-0 top-0 origin-top-left border-0 bg-transparent"
           // Same size as the OBS source, placed in the middle of the stream frame.
-          style={{ transform: `translateY(${((VISIBLE_HEIGHT - TICKER_SOURCE_HEIGHT) / 2) * scale}px) scale(${scale})` }}
+          style={{ transform: `translateY(${((VISIBLE_HEIGHT - sourceHeight) / 2) * scale}px) scale(${scale})` }}
         />
       </div>
       </div>
