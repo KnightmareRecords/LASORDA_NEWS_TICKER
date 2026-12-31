@@ -403,7 +403,7 @@ await test('countdown settings need the key, reject bad values, and never fail o
   const post = (body, key = 'secret') => POST(new Request('https://ticker.test/api/countdown', { method: 'POST', headers: { 'X-Admin-Key': key }, body: JSON.stringify(body) }));
   const own = { accentColor: '#ff0000', backgroundColor: '#000000', textColor: '#00ff00' };
   assert.equal((await post({ enabled: true }, 'wrong')).status, 401);
-  for (const bad of [{}, { enabled: 'yes' }, { text: 'x'.repeat(33) }, { startMinutes: 1440 }, { startMinutes: -1 }, { startMinutes: 1.5 }, { startMinutes: '960' }, { ownColors: { ...own, textColor: 'red' } }, { ownColors: 'blue' }, { opacity: 101 }, { opacity: -1 }, { opacity: '50' }, { text: 'ok', startMinutes: null }]) {
+  for (const bad of [{}, { enabled: 'yes' }, { text: 'x'.repeat(33) }, { startMinutes: 1440 }, { startMinutes: -1 }, { startMinutes: 1.5 }, { startMinutes: '960' }, { ownColors: { ...own, textColor: 'red' } }, { ownColors: 'blue' }, { opacity: 101 }, { opacity: -1 }, { opacity: '50' }, { width: 199 }, { width: 1921 }, { height: 39 }, { height: 601 }, { height: 99.5 }, { width: '600' }, { position: 'left' }, { text: 'ok', startMinutes: null }]) {
     assert.equal((await post(bad)).status, 400, JSON.stringify(bad));
   }
   assert.equal(writes.length, 0);
@@ -418,6 +418,8 @@ await test('countdown settings need the key, reject bad values, and never fail o
   await post({ opacity: 0 });
   assert.deepEqual(writes.at(-1), ['UPDATE ticker_settings SET countdown_opacity = ? WHERE id = 1', [0]]);
   assert.equal((await (await GET()).json()).opacity, 0);
+  await post({ width: 1080, height: 60, position: 'top' });
+  assert.deepEqual(writes.at(-1), ['UPDATE ticker_settings SET countdown_width = ?, countdown_height = ?, countdown_position = ? WHERE id = 1', [1080, 60, 'top']]);
   await post({ ownColors: null });
   assert.deepEqual(writes.at(-1)[1], [null]);
   // Own colors win; without them, or if they are damaged, the ticker's colors are used.
@@ -426,4 +428,22 @@ await test('countdown settings need the key, reject bad values, and never fail o
     const data = await (await GET()).json();
     assert.deepEqual([data.accentColor, data.backgroundColor, data.textColor, data.startMinutes], [want.accentColor, want.backgroundColor, want.textColor, 1110]);
   }
+});
+
+await test('countdown words and clock fit every box size, side by side in long thin ones', async () => {
+  const { layoutCountdown, WIDTH_RANGE, HEIGHT_RANGE } = await source('lib/countdown-layout.ts');
+  const clockEm = 3.4;
+  for (let width = WIDTH_RANGE.min; width <= WIDTH_RANGE.max; width += 20) {
+    for (let height = HEIGHT_RANGE.min; height <= HEIGHT_RANGE.max; height += 10) {
+      for (const labelEm of [1, 8, 16, 28]) {
+        const { inline, label, clock, live, gap, border } = layoutCountdown(width, height, labelEm, 4.8);
+        const [w, h] = [width - 2 * border, height - 2 * border];
+        const [usedW, usedH] = inline ? [label * labelEm + gap + clock * clockEm, clock] : [Math.max(label * labelEm, clock * clockEm), label + gap + clock];
+        assert.ok(usedW <= w && usedH <= h && live * 4.8 <= w && live <= h && label > 0, `${width}x${height} ${labelEm}`);
+      }
+    }
+  }
+  assert.equal(layoutCountdown(600, 150, 8, 4.8).inline, false);
+  assert.equal(layoutCountdown(1080, 60, 8, 4.8).inline, true);
+  assert.equal(layoutCountdown(300, 300, 8, 4.8).inline, false);
 });

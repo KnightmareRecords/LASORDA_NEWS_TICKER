@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useState } from 'react';
 import { Check, Copy, Timer } from 'lucide-react';
 import { CountdownBox } from '@/app/countdown/countdown-box';
 import { Button } from '@/components/ui/button';
@@ -8,9 +8,12 @@ import { Input } from '@/components/ui/input';
 import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
 import { appearsLabel, DEFAULT_COUNTDOWN_TEXT, fieldToMinutes, MAX_COUNTDOWN_TEXT, minutesToField, minutesToLabel, type CountdownColors } from '@/lib/countdown';
+import { HEIGHT_RANGE, POSITIONS, WIDTH_RANGE, type CountdownPosition } from '@/lib/countdown-layout';
 
-type Saved = { enabled: boolean; text: string; startMinutes: number; opacity: number; ownColors: CountdownColors | null; tickerColors: CountdownColors };
-type Draft = { text: string; time: string; opacity: number; ownColors: CountdownColors | null };
+/** The parts of the box's look that save exactly as they are edited. */
+type Look = { opacity: number; width: number; height: number; position: CountdownPosition };
+type Saved = Look & { enabled: boolean; text: string; startMinutes: number; ownColors: CountdownColors | null; tickerColors: CountdownColors };
+type Draft = Look & { text: string; time: string; ownColors: CountdownColors | null };
 
 const COLOR_FIELDS = [
   ['accentColor', 'Border and words'],
@@ -18,13 +21,17 @@ const COLOR_FIELDS = [
   ['textColor', 'Clock'],
 ] as const;
 
-const draftOf = (saved: Saved): Draft => ({ text: saved.text, time: minutesToField(saved.startMinutes), opacity: saved.opacity, ownColors: saved.ownColors });
-const sameDraft = (a: Draft, b: Draft) => a.text === b.text && a.time === b.time && a.opacity === b.opacity && COLOR_FIELDS.every(([key]) => a.ownColors?.[key] === b.ownColors?.[key]);
+const PREVIEW = { width: 240, height: 150 };
+const POSITION_LABEL: Record<CountdownPosition, string> = { top: 'Top', middle: 'Middle', bottom: 'Bottom' };
+const lookOf = ({ opacity, width, height, position }: Look): Look => ({ opacity, width, height, position });
+
+const draftOf = (saved: Saved): Draft => ({ text: saved.text, time: minutesToField(saved.startMinutes), ...lookOf(saved), ownColors: saved.ownColors });
+const sameDraft = (a: Draft, b: Draft) => a.text === b.text && a.time === b.time && a.opacity === b.opacity && a.width === b.width && a.height === b.height && a.position === b.position && COLOR_FIELDS.every(([key]) => a.ownColors?.[key] === b.ownColors?.[key]);
 
 /** Daily countdown to the show: a separate OBS source (/countdown) with on/off, wording, start time and colors. */
 export function CountdownControl({ adminKey, onError }: { adminKey: string; onError: (message: string) => void }) {
   const [saved, setSaved] = useState<Saved | null>(null);
-  const [draft, setDraft] = useState<Draft>({ text: '', time: '', opacity: 100, ownColors: null });
+  const [draft, setDraft] = useState<Draft>({ text: '', time: '', opacity: 100, width: WIDTH_RANGE.default, height: HEIGHT_RANGE.default, position: 'middle', ownColors: null });
   const [state, setState] = useState<'idle' | 'saving' | 'saved'>('idle');
   const [copied, setCopied] = useState(false);
 
@@ -43,7 +50,7 @@ export function CountdownControl({ adminKey, onError }: { adminKey: string; onEr
     void load();
   }, [onError]);
 
-  async function save(changes: Partial<Pick<Saved, 'enabled' | 'text' | 'startMinutes' | 'opacity' | 'ownColors'>>) {
+  async function save(changes: Partial<Omit<Saved, 'tickerColors'>>) {
     setState('saving');
     try {
       const response = await fetch('/api/countdown', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Admin-Key': adminKey }, body: JSON.stringify(changes) });
@@ -74,11 +81,13 @@ export function CountdownControl({ adminKey, onError }: { adminKey: string; onEr
   const unsaved = saved !== null && !sameDraft(draft, draftOf(saved));
   const minutes = fieldToMinutes(draft.time);
   const colors = draft.ownColors ?? saved?.tickerColors;
+  // Shrink the box to fit the preview; small boxes are shown at their real size.
+  const scale = Math.min(1, PREVIEW.width / draft.width, PREVIEW.height / draft.height);
 
   return (
     <section className="mb-6 rounded-2xl border border-white/10 bg-[#101520] p-5 sm:p-7">
       <div className="flex flex-wrap items-start justify-between gap-5">
-        <form className="min-w-0 flex-1 basis-80" onSubmit={(event) => { event.preventDefault(); if (minutes !== null) void save({ text: draft.text, startMinutes: minutes, opacity: draft.opacity, ownColors: draft.ownColors }); }}>
+        <form className="min-w-0 flex-1 basis-80" onSubmit={(event) => { event.preventDefault(); if (minutes !== null) void save({ text: draft.text, startMinutes: minutes, ...lookOf(draft), ownColors: draft.ownColors }); }}>
           <div className="flex items-center gap-2">
             <Timer className="size-4 text-[#ffb000]" />
             <h2 className="text-xl font-semibold">Show countdown</h2>
@@ -117,7 +126,25 @@ export function CountdownControl({ adminKey, onError }: { adminKey: string; onEr
             </div>
           )}
 
-          <div className="mt-4 max-w-xl">
+          <div className="mt-5 grid max-w-xl gap-5 sm:grid-cols-2">
+            {([['width', 'Width', WIDTH_RANGE], ['height', 'Height', HEIGHT_RANGE]] as const).map(([key, label, range]) => (
+              <div key={key}>
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-xs font-medium text-slate-400">{label}</span>
+                  <span className="font-mono text-xs text-[#ffb000]">{draft[key]} px</span>
+                </div>
+                <Slider aria-label={`Countdown ${key}`} min={range.min} max={range.max} step={10} value={[draft[key]]} disabled={locked} onValueChange={(value) => { const size = Array.isArray(value) ? value[0] : value; setDraft((current) => ({ ...current, [key]: size })); }} className="mt-3" />
+              </div>
+            ))}
+          </div>
+          <div className="mt-5">
+            <label htmlFor="countdown-position" className="block text-xs font-medium text-slate-400">Position inside the OBS source</label>
+            <select id="countdown-position" value={draft.position} disabled={locked} onChange={(event) => setDraft({ ...draft, position: event.target.value as CountdownPosition })} className="mt-1.5 block h-11 w-full max-w-xs rounded-lg border border-white/15 bg-[#151b27] px-2 text-base text-white disabled:opacity-60">
+              {POSITIONS.map((position) => <option key={position} value={position}>{POSITION_LABEL[position]}</option>)}
+            </select>
+          </div>
+
+          <div className="mt-5 max-w-xl">
             <div className="flex items-center justify-between gap-3">
               <span className="text-xs font-medium text-slate-400">Background opacity</span>
               <span className="font-mono text-xs text-[#ffb000]">{draft.opacity}%</span>
@@ -136,15 +163,15 @@ export function CountdownControl({ adminKey, onError }: { adminKey: string; onEr
             {!adminKey ? 'Enter your admin key (Custom headlines, below) to change it.' : state === 'saving' ? 'Saving…' : unsaved ? 'Not saved yet.' : state === 'saved' ? 'Saved. On stream within 15 seconds.' : ''}
           </p>
           <p className="mt-2 text-xs leading-5 text-slate-500">
-            In OBS it is its own Browser Source, 600 × 150, so you can drag it anywhere. To place it when the countdown isn&apos;t showing, add <code>?left=600</code> to the address for a 10-minute test, then take it off again.
+            In OBS it is its own Browser Source, so you can drag it anywhere. Make the source bigger than the box, for example 1080 × 400: the rest is see-through, and the box can then change size from here. It never gets larger than the source. To place it when the countdown isn&apos;t showing, add <code>?left=600</code> to the address for a 10-minute test, then take it off again.
           </p>
         </form>
         <div className="w-[240px] shrink-0">
           <p className="mb-1.5 text-xs text-slate-500">Preview</p>
-          <div className="flex h-[70px] w-[240px] items-center justify-center overflow-hidden rounded-lg bg-[radial-gradient(circle_at_35%_25%,#26364c,#0b1018_65%)]" style={{ '--u': '.58px' } as CSSProperties}>
-            {colors && <CountdownBox on live={false} text={draft.text.trim() || DEFAULT_COUNTDOWN_TEXT} clock="20:00" colors={colors} opacity={draft.opacity} />}
+          <div className="flex h-[170px] w-[240px] items-center justify-center overflow-hidden rounded-lg bg-[radial-gradient(circle_at_35%_25%,#26364c,#0b1018_65%)]">
+            {colors && <div className="shrink-0" style={{ transform: `scale(${scale})` }}><CountdownBox on live={false} text={draft.text.trim() || DEFAULT_COUNTDOWN_TEXT} clock="20:00" colors={colors} opacity={draft.opacity} width={draft.width} height={draft.height} /></div>}
           </div>
-          <p className="mt-1.5 text-xs text-slate-500">{saved && !saved.enabled ? 'Turned off: nothing shows on stream.' : 'Sample time.'}</p>
+          <p className="mt-1.5 text-xs text-slate-500">{saved && !saved.enabled ? 'Turned off: nothing shows on stream.' : `Sample time. ${draft.width} × ${draft.height}${scale < 1 ? ', shrunk to fit' : ''}.`}</p>
         </div>
       </div>
     </section>

@@ -241,20 +241,19 @@ button, input { font: inherit; }
   color: var(--tab-text, #fff);
 }
 
-/* ---------- Show countdown (/countdown): its own OBS source, designed for 600×150 ----------
-   Everything scales from --u, so the box fits any source size without clipping. */
-.countdown-stage { --u: min(1vh, calc(100vw / 400)); position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: transparent; overflow: hidden; }
+/* ---------- Show countdown (/countdown): its own OBS source ----------
+   Box size, font sizes and stacked/side-by-side come from lib/countdown-layout.ts, set inline by CountdownBox. */
+.countdown-stage { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: transparent; overflow: hidden; }
+.countdown-stage.is-top { align-items: flex-start; }
+.countdown-stage.is-bottom { align-items: flex-end; }
 .countdown-box {
-  width: calc(var(--u) * 392); height: calc(var(--u) * 96);
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(var(--u) * 5);
+  flex: none; display: flex; align-items: center; justify-content: center; overflow: hidden;
   /* Only the background goes see-through; border and lettering stay solid. */
-  background: color-mix(in srgb, var(--cd-bg, #0a0e16) var(--cd-opacity, 100%), transparent); border: max(2px, calc(var(--u) * 2)) solid var(--cd-accent, #ffb000);
-  font-family: 'Ticker Display', Impact, 'Arial Narrow Bold', sans-serif; line-height: 1; text-transform: uppercase; white-space: nowrap;
+  background: color-mix(in srgb, var(--cd-bg, #0a0e16) var(--cd-opacity, 100%), transparent); border: 2px solid var(--cd-accent, #ffb000);
+  line-height: 1; text-transform: uppercase; white-space: nowrap;
   opacity: 0; transition: opacity .6s ease;
 }
 .countdown-box.is-on { opacity: 1; }
-.countdown-label { color: var(--cd-accent, #ffb000); font-size: calc(var(--u) * 22); letter-spacing: .06em; }
-.countdown-clock { display: flex; color: var(--cd-text, #fff); font-size: calc(var(--u) * 50); }
-.countdown-digit { width: .56em; text-align: center; }
-.countdown-colon { width: .3em; text-align: center; }
-.countdown-live { color: var(--cd-accent, #ffb000); font-size: calc(var(--u) * 58); letter-spacing: .04em; }
+.countdown-label, .countdown-live { color: var(--cd-accent, #ffb000); }
+.countdown-clock { display: flex; color: var(--cd-text, #fff); }
+.countdown-clock > span { text-align: center; }

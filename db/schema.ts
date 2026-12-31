@@ -48,6 +48,10 @@ export const tickerSettings = sqliteTable('ticker_settings', {
   countdownColors: text('countdown_colors'),
   /** How solid the countdown's background is, in percent (0 = see-through). */
   countdownOpacity: integer('countdown_opacity').notNull().default(100),
+  /** Countdown box size in px, and where it sits inside a taller OBS source ('top', 'middle', 'bottom'). */
+  countdownWidth: integer('countdown_width').notNull().default(600),
+  countdownHeight: integer('countdown_height').notNull().default(150),
+  countdownPosition: text('countdown_position').notNull().default('middle'),
   updatedAt: integer('updated_at').notNull().default(0),
 });
 
