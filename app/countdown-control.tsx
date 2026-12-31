@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { Check, Copy, ExternalLink, Timer } from 'lucide-react';
+import { PanelSection } from '@/app/panel-section';
 import { CountdownBox } from '@/app/countdown/countdown-box';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -39,7 +40,7 @@ function StreamStatus({ enabled, startMinutes }: { enabled: boolean; startMinute
   const showing = enabled && phase !== 'off';
   const status = !enabled ? 'Turned off' : phase === 'counting' ? `Showing, ${clock} left` : phase === 'live' ? 'Showing “We\'re live!”' : `Hidden until ${appearsLabel(startMinutes)} Pacific`;
   return (
-    <p className="mt-3 text-xs">
+    <p className="text-xs">
       <span className={`rounded-full px-2.5 py-1 font-semibold tabular-nums ${showing ? 'bg-emerald-400/10 text-emerald-300' : 'bg-white/5 text-slate-300'}`}>Right now: {status}</span>
     </p>
   );
@@ -102,19 +103,28 @@ export function CountdownControl({ adminKey, onError }: { adminKey: string; onEr
   const scale = Math.min(1, PREVIEW.width / draft.width, PREVIEW.height / draft.height);
 
   return (
-    <section className="mb-6 rounded-2xl border border-white/10 bg-[#101520] p-5 sm:p-7">
+    <PanelSection
+      id="countdown"
+      title="Show countdown"
+      icon={<Timer className="size-5" />}
+      summary={saved && (
+        <div className="flex flex-wrap items-center gap-2">
+          {unsaved && <span className="rounded-full bg-[#ffb000]/15 px-2.5 py-1 text-xs font-semibold text-[#ffc13b]">Unsaved changes</span>}
+          <StreamStatus enabled={saved.enabled} startMinutes={saved.startMinutes} />
+        </div>
+      )}
+      actions={
+        <label className="flex items-center gap-2 text-sm font-medium text-slate-300">
+          <Switch aria-label="Show the countdown on stream" checked={saved?.enabled ?? false} disabled={locked} onCheckedChange={(enabled) => void save({ enabled })} />
+          {saved?.enabled ? 'On' : 'Off'}
+        </label>
+      }
+    >
       <div className="flex flex-wrap items-start justify-between gap-5">
         <form className="min-w-0 flex-1 basis-80" onSubmit={(event) => { event.preventDefault(); if (minutes !== null) void save({ text: draft.text, startMinutes: minutes, ...lookOf(draft), ownColors: draft.ownColors }); }}>
-          <div className="flex items-center gap-2">
-            <Timer className="size-4 text-[#ffb000]" />
-            <h2 className="text-xl font-semibold">Show countdown</h2>
-            <Switch aria-label="Show the countdown on stream" className="ml-2" checked={saved?.enabled ?? false} disabled={locked} onCheckedChange={(enabled) => void save({ enabled })} />
-          </div>
-          <p className="mt-1 text-sm text-slate-400">
+          <p className="text-sm text-slate-400">
             {saved && `Counts down to ${minutesToLabel(saved.startMinutes)} Pacific every day, starting at ${appearsLabel(saved.startMinutes)}. Then it says “We're live!” for 5 minutes and disappears by itself.`}
           </p>
-
-          {saved && <StreamStatus enabled={saved.enabled} startMinutes={saved.startMinutes} />}
 
           <div className="mt-4 grid max-w-xl gap-3 sm:grid-cols-[minmax(0,1fr)_170px]">
             <div>
@@ -182,7 +192,7 @@ export function CountdownControl({ adminKey, onError }: { adminKey: string; onEr
             </Button>
           </div>
           <p className="mt-2 min-h-4 text-xs text-slate-500">
-            {!adminKey ? 'Enter your admin key (Custom headlines, below) to change it.' : state === 'saving' ? 'Saving…' : unsaved ? 'Not saved yet.' : state === 'saved' ? 'Saved. On stream within 15 seconds.' : ''}
+            {!adminKey ? 'Enter your admin key (top of the page) to change it.' : state === 'saving' ? 'Saving…' : unsaved ? 'Not saved yet.' : state === 'saved' ? 'Saved. On stream within 15 seconds.' : ''}
           </p>
           <p className="mt-2 text-xs leading-5 text-slate-500">
             In OBS it is its own Browser Source, so you can drag it anywhere. Make the source bigger than the box, for example 1080 × 400: the rest is see-through, and the box can then change size from here. It never gets larger than the source. To place it when the countdown isn&apos;t showing, add <code>?left=600</code> to the address for a 10-minute test, then take it off again.
@@ -196,6 +206,6 @@ export function CountdownControl({ adminKey, onError }: { adminKey: string; onEr
           <p className="mt-1.5 text-xs text-slate-500">{saved && !saved.enabled ? 'Turned off: nothing shows on stream.' : `Sample time. ${draft.width} × ${draft.height}${scale < 1 ? ', shrunk to fit' : ''}.`}</p>
         </div>
       </div>
-    </section>
+    </PanelSection>
   );
 }

@@ -1,10 +1,11 @@
 'use client';
 
 import { FormEvent, useCallback, useEffect, useRef, useState, type RefObject } from 'react';
-import { ArrowDown, ArrowUp, Check, Copy, Download, ExternalLink, Eye, Hash, Image as ImageIcon, Megaphone, MonitorPlay, Palette, Plus, Radio, RefreshCw, Repeat, SkipForward, Smartphone, Sparkles, Trash2, Trophy, Upload, Zap } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, Copy, Download, ExternalLink, Eye, Hash, Image as ImageIcon, KeyRound, Megaphone, MonitorPlay, Palette, Plus, Radio, RefreshCw, Repeat, SkipForward, Smartphone, Sparkles, Trash2, Trophy, Upload, X, Zap } from 'lucide-react';
 import { AI_HOURS_LABEL } from '@/lib/ai-hours';
 import { BREAK_CHOICES } from '@/lib/break-number';
 import { CountdownControl } from '@/app/countdown-control';
+import { PanelSection, PanelTabs } from '@/app/panel-section';
 import { TickerSizeControls } from '@/app/ticker-size-controls';
 import { previewSourceHeight, type BarSize } from '@/lib/ticker-size';
 import { Button } from '@/components/ui/button';
@@ -102,6 +103,12 @@ type ModelContext = {
 async function errorFrom(response: Response, fallback: string) {
   const body = await response.json().catch(() => null) as { error?: string } | null;
   return body?.error || fallback;
+}
+
+/** "2 headlines on" for the folded section. */
+function countOn(list: { enabled: boolean }[], noun: string) {
+  const on = list.filter((item) => item.enabled).length;
+  return `${on} ${noun}${on === 1 ? '' : 's'} on`;
 }
 
 export function ControlPanel() {
@@ -450,6 +457,8 @@ export function ControlPanel() {
   const hasFeed = feedLines.some((line) => line.trim());
   const usingRecommended = RECOMMENDED_FEEDS.every((feed) => feedLines.map((line) => line.trim()).includes(feed.url)) && feedLines.filter((line) => line.trim()).length === RECOMMENDED_FEEDS.length;
 
+  const unsaved = JSON.stringify(settings) !== JSON.stringify(savedSettings);
+
   async function copyTickerUrl() {
     await navigator.clipboard.writeText(`${window.location.origin}/ticker`);
     setCopied(true);
@@ -475,15 +484,6 @@ export function ControlPanel() {
                 <Download /> Install app
               </Button>
             )}
-            <Button variant="outline" className="border-white/15 bg-white/5 text-white hover:bg-white/10" onClick={copyTickerUrl}>
-              {copied ? <Check /> : <Copy />} {copied ? 'Copied' : 'Copy OBS URL'}
-            </Button>
-            <Button variant="outline" title="Open this on your phone to see the ticker at the size stream viewers see it" className="border-white/15 bg-white/5 text-white hover:bg-white/10" onClick={() => window.open('/phone', '_blank')}>
-              <Smartphone /> Phone view
-            </Button>
-            <Button className="bg-[#ffb000] text-black hover:bg-[#ffc13b]" onClick={() => window.open('/ticker?preview=1', '_blank')}>
-              Preview ticker <ExternalLink />
-            </Button>
           </div>
         </header>
 
@@ -492,327 +492,370 @@ export function ControlPanel() {
           adminKey={adminKey}
           onError={setError}
           sourceHeight={previewSourceHeight(settings)}
-          unsaved={JSON.stringify(settings) !== JSON.stringify(savedSettings)}
+          unsaved={unsaved}
           feedChanged={settings.feedUrl !== savedSettings.feedUrl || settings.feedLabel !== savedSettings.feedLabel}
         />
 
-        <BreakControl adminKey={adminKey} onError={setError} />
+        {/* Shared by both sections below: the key that unlocks editing, and anything that went wrong. */}
+        <div className="mb-5 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl border border-white/10 bg-[#0c1019] px-5 py-3 sm:px-6">
+          <label htmlFor="admin-key" className="flex items-center gap-2 text-sm font-semibold"><KeyRound className="size-4 text-[#ffb000]" /> Admin key</label>
+          <Input id="admin-key" type="password" value={adminKey} onChange={(event) => saveAdminKey(event.target.value)} placeholder="Enter your private editing key" autoComplete="off" className="h-9 w-full border-white/15 bg-white/5 text-white placeholder:text-slate-600 sm:w-64" />
+          <p className="text-xs text-slate-500">{adminKey ? 'Remembered on this computer.' : 'Needed to change anything on this page. OBS does not need it.'}</p>
+        </div>
+        {error && (
+          <div role="alert" className="sticky top-3 z-30 mb-5 flex items-start justify-between gap-3 rounded-xl border border-red-400/40 bg-[#3a1218] px-4 py-3 text-sm text-red-100 shadow-xl shadow-black/40">
+            {error}
+            <button type="button" aria-label="Dismiss" className="shrink-0 text-red-200 hover:text-white" onClick={() => setError('')}><X className="size-4" /></button>
+          </div>
+        )}
+
+        <PanelSection
+          id="ticker"
+          title="News ticker"
+          icon={<Radio className="size-5" />}
+          defaultOpen
+          summary={unsaved
+            ? <span className="rounded-full bg-[#ffb000]/15 px-2.5 py-1 text-xs font-semibold text-[#ffc13b]">Unsaved changes</span>
+            : <span className="text-xs text-slate-400">{countOn(items, 'headline')} · {countOn(promos, 'promo')}</span>}
+        >
+          <PanelTabs label="News ticker" tabs={[
+            { id: 'headlines', title: 'Break & headlines', content: (
+              <div className="space-y-5">
+                <BreakControl adminKey={adminKey} onError={setError} />
+                <div className="rounded-2xl border border-white/10 bg-[#101520] p-5 sm:p-6">
+                  <div className="mb-5 flex items-center justify-between">
+                    <div>
+                      <h3 className="text-xl font-semibold">Custom headlines</h3>
+                      <p className="mt-1 text-sm text-slate-400">Your enabled items are mixed in between the news stories.</p>
+                    </div>
+                    <Button aria-label="Refresh list" size="icon" variant="ghost" className="text-slate-400 hover:bg-white/10 hover:text-white" onClick={load}><RefreshCw /></Button>
+                  </div>
+
+                  <form onSubmit={addHeadline} className="mb-7 rounded-xl border border-white/10 bg-black/20 p-4">
+                    <label htmlFor="headline" className="mb-2 block text-sm font-medium text-slate-200">New headline</label>
+                    <Input id="headline" value={headline} maxLength={180} onChange={(event) => setHeadline(event.target.value)} placeholder="Example: $5 starts on every card for the next 10 minutes" className="h-11 border-white/15 bg-white/5 text-white placeholder:text-slate-600" />
+                    <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                      <label htmlFor="headline-team" className="text-xs font-medium text-slate-400">
+                        Team panel (optional)
+                        <select id="headline-team" value={team} onChange={(event) => setTeam(event.target.value)} className="mt-1.5 h-10 w-full rounded-lg border border-white/15 bg-[#151b27] px-2 text-sm text-white">
+                          <option value="">None — show LIVE</option>
+                          <option value={HOUSE_PANEL_KEY}>Lasorda Logo</option>
+                          {LEAGUES.map((league) => (
+                            <optgroup key={league} label={LEAGUE_GROUP_LABEL[league]}>
+                              {TEAMS.filter((item) => item.league === league).map((item) => (
+                                <option key={item.key} value={item.key}>{teamFullName(item)}</option>
+                              ))}
+                            </optgroup>
+                          ))}
+                        </select>
+                      </label>
+                      <label htmlFor="headline-tag" className="text-xs font-medium text-slate-400">
+                        Tag (optional)
+                        <Input id="headline-tag" list="tag-suggestions" value={tag} maxLength={24} onChange={(event) => setTag(event.target.value.toUpperCase())} placeholder="e.g. DEVELOPING STORY" className="mt-1.5 h-10 border-white/15 bg-white/5 text-white placeholder:text-slate-600" />
+                        <datalist id="tag-suggestions">{TAG_SUGGESTIONS.map((suggestion) => <option key={suggestion} value={suggestion}>{suggestion}</option>)}</datalist>
+                      </label>
+                    </div>
+                    <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                      <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-300">
+                        <Switch checked={placement === 'next'} onCheckedChange={(checked) => setPlacement(checked ? 'next' : 'rotation')} />
+                        <Zap className="size-4 text-[#ffb000]" /> Put at the front once
+                      </label>
+                      <Button type="submit" disabled={saving || !headline.trim() || !adminKey} className="h-10 bg-[#ffb000] px-4 text-black hover:bg-[#ffc13b]">
+                        <Plus /> {saving ? 'Adding…' : 'Add to ticker'}
+                      </Button>
+                    </div>
+                  </form>
+
+                  <div className="space-y-2">
+                    {loading ? <p className="py-10 text-center text-sm text-slate-500">Loading headlines…</p> : items.length === 0 ? (
+                      <div className="rounded-xl border border-dashed border-white/15 py-10 text-center text-sm text-slate-500">No custom headlines yet.</div>
+                    ) : items.map((item) => (
+                      <article key={item.id} className={`flex items-start gap-3 rounded-xl border p-4 transition ${item.enabled ? 'border-white/10 bg-white/[0.035]' : 'border-white/5 bg-transparent opacity-55'}`}>
+                        <Switch aria-label={`${item.enabled ? 'Disable' : 'Enable'} ${item.text}`} checked={item.enabled} onCheckedChange={(enabled) => update(item.id, { enabled })} className="mt-0.5" />
+                        <div className="min-w-0 flex-1">
+                          {(item.team || item.tag) && (
+                            <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
+                              {item.tag && <span className="rounded bg-[#d0002a] px-1.5 py-0.5 text-[10px] font-extrabold tracking-[0.12em] text-white">{item.tag}</span>}
+                              <TeamChip teamKey={item.team} />
+                            </div>
+                          )}
+                          <p className="break-words text-[15px] leading-6 text-slate-100">{item.text}</p>
+                          <button type="button" onClick={() => update(item.id, { placement: item.placement === 'next' ? 'rotation' : 'next' })} className={`mt-2 inline-flex items-center gap-1.5 rounded-full px-2 py-1 text-xs font-semibold ${item.placement === 'next' ? 'bg-[#ffb000]/15 text-[#ffc13b]' : 'bg-white/5 text-slate-500 hover:text-slate-300'}`}>
+                            <Zap className="size-3" /> {item.placement === 'next' ? 'Plays first next refresh' : 'Normal rotation'}
+                          </button>
+                        </div>
+                        <Button type="button" aria-label={`Delete ${item.text}`} disabled={deletingId !== null} size="icon-sm" variant="ghost" className="text-slate-500 hover:bg-red-400/10 hover:text-red-300" onClick={() => remove(item.id)}><Trash2 /></Button>
+                      </article>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            ) },
+            { id: 'promos', title: 'Promos', content: (
+              <div className="rounded-2xl border border-white/10 bg-[#101520] p-5 sm:p-6">
+                <div className="mb-1 flex items-center gap-2">
+                  <Megaphone className="size-4 text-[#ffb000]" />
+                  <h3 className="text-xl font-semibold">Promos</h3>
+                </div>
+                <p className="mb-5 text-sm text-slate-400">Shown one at a time, in this order, between the news and scores segments. Each fades in, stays {settings.promoSeconds} seconds, and fades out. A file that won’t load is skipped automatically.</p>
+
+                <form onSubmit={addTextPromo} className="rounded-xl border border-white/10 bg-black/20 p-4">
+                  <label htmlFor="promo-text" className="mb-2 block text-sm font-medium text-slate-200">Text slide</label>
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    <Input id="promo-text" value={promoText} maxLength={90} onChange={(event) => setPromoText(event.target.value)} placeholder="Example: FOLLOW US ON INSTAGRAM @lasordascardhouse" className="h-10 border-white/15 bg-white/5 text-white placeholder:text-slate-600" />
+                    <Button type="submit" disabled={promoBusy || !promoText.trim() || !adminKey} className="h-10 bg-[#ffb000] px-4 text-black hover:bg-[#ffc13b]"><Plus /> Add</Button>
+                  </div>
+                  <p className="mt-1.5 text-xs text-slate-500">Uses your colors and the team-panel font. Anything starting with @ shows in the accent color.</p>
+                  <div className="mt-4 border-t border-white/10 pt-4">
+                    <span className="mb-2 block text-sm font-medium text-slate-200">Image, GIF or video</span>
+                    <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; if (file) void uploadPromo(file); }} />
+                    <Button type="button" variant="outline" disabled={promoBusy || !adminKey} onClick={() => fileRef.current?.click()} className="h-10 border-white/15 bg-white/5 text-white hover:bg-white/10"><Upload /> {promoBusy ? 'Working…' : 'Upload file'}</Button>
+                    <p className="mt-1.5 text-xs text-slate-500">Make it the same size as your OBS browser source: 1080 × 60 for a vertical stream, 1920 × 60 for horizontal. Wider files are trimmed evenly on both sides, so keep the message in the middle. PNG, JPG, GIF, WebP, MP4 or WebM, up to 25 MB. Videos play muted.</p>
+                  </div>
+                </form>
+
+                <div className="mt-4 space-y-2">
+                  {promos.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-white/15 py-8 text-center text-sm text-slate-500">No promos yet. The ticker switches straight between news and scores.</div>
+                  ) : promos.map((promo, index) => (
+                    <article key={promo.id} className={`flex items-center gap-2 rounded-xl border p-3 transition ${promo.enabled ? 'border-white/10 bg-white/[0.035]' : 'border-white/5 opacity-55'}`}>
+                      <Switch aria-label={`${promo.enabled ? 'Disable' : 'Enable'} promo`} checked={promo.enabled} onCheckedChange={(enabled) => togglePromo(promo, enabled)} />
+                      <span className="w-5 text-center font-mono text-xs text-slate-500">{index + 1}</span>
+                      <div className="min-w-0 flex-1">
+                        {promo.kind === 'text' ? (
+                          <p className="truncate text-sm font-semibold uppercase tracking-wide text-slate-100">{promo.text}</p>
+                        ) : (
+                          <div className="flex min-w-0 items-center gap-2">
+                            {promo.kind === 'video'
+                              ? <video src={promo.url ?? undefined} muted loop autoPlay playsInline className="h-8 max-w-[220px] rounded bg-black object-contain" />
+                              // oxlint-disable-next-line next/no-img-element
+                              : <img src={promo.url ?? undefined} alt="" className="h-8 max-w-[220px] rounded bg-black object-contain" />}
+                            <span className="flex min-w-0 items-center gap-1 truncate text-xs text-slate-400"><ImageIcon className="size-3 shrink-0" /> {promo.text || promo.kind}</span>
+                          </div>
+                        )}
+                      </div>
+                      <Button type="button" aria-label="Show in live preview" title="Show in live preview" size="icon-sm" variant="ghost" className="text-slate-400 hover:bg-white/10 hover:text-white" onClick={() => showPromoInPreview(promo)}><Eye /></Button>
+                      <Button type="button" aria-label="Move up" size="icon-sm" variant="ghost" disabled={index === 0 || promoBusy} className="text-slate-400 hover:bg-white/10 hover:text-white" onClick={() => movePromo(index, -1)}><ArrowUp /></Button>
+                      <Button type="button" aria-label="Move down" size="icon-sm" variant="ghost" disabled={index === promos.length - 1 || promoBusy} className="text-slate-400 hover:bg-white/10 hover:text-white" onClick={() => movePromo(index, 1)}><ArrowDown /></Button>
+                      <Button type="button" aria-label="Delete promo" size="icon-sm" variant="ghost" disabled={promoBusy} className="text-slate-500 hover:bg-red-400/10 hover:text-red-300" onClick={() => deletePromo(promo)}><Trash2 /></Button>
+                    </article>
+                  ))}
+                </div>
+              </div>
+            ) },
+            { id: 'news', title: 'News & scores', content: (
+              <div className="grid items-start gap-5 lg:grid-cols-2">
+                <div className="rounded-2xl border border-white/10 bg-[#101520] p-5 sm:p-6">
+                  <div className="mb-5 flex items-center gap-2">
+                    <Radio className="size-4 text-[#ffb000]" />
+                    <h3 className="font-semibold">News feed</h3>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-slate-400">Feeds (mixed)</span>
+                    <Button type="button" size="sm" variant="ghost" disabled={usingRecommended} title="One clean news feed per sport: NFL, NBA, MLB, NHL, college football and basketball" className="h-7 px-2 text-xs text-[#ffb000] hover:bg-white/10 hover:text-[#ffc13b]" onClick={() => setFeedLines(RECOMMENDED_FEEDS.map((feed) => feed.url))}>
+                      {usingRecommended ? 'Using recommended mix' : 'Use recommended mix'}
+                    </Button>
+                  </div>
+                  <div className="mt-2 space-y-2">
+                    {feedLines.map((line, index) => {
+                      const known = RECOMMENDED_FEEDS.find((feed) => feed.url === line.trim());
+                      const state = feedStatus?.feeds.find((feed) => feed.url === line.trim());
+                      return (
+                        <div key={index}>
+                          <div className="flex items-center gap-1.5">
+                            <Input aria-label={`Feed ${index + 1}`} type="url" value={line} placeholder="https://…" onChange={(event) => setFeedLines(feedLines.map((item, position) => (position === index ? event.target.value : item)))} className="h-9 border-white/10 bg-white/5 text-xs text-white" />
+                            <Button type="button" aria-label={`Remove feed ${index + 1}`} size="icon-sm" variant="ghost" disabled={feedLines.length === 1} className="text-slate-500 hover:bg-red-400/10 hover:text-red-300" onClick={() => setFeedLines(feedLines.filter((_item, position) => position !== index))}><Trash2 /></Button>
+                          </div>
+                          {(known || state) && (
+                            <p className={`mt-0.5 pl-1 text-[11px] ${state?.error ? 'text-red-300' : 'text-slate-500'}`}>
+                              {known?.name ?? state?.name}
+                              {state && (state.error ? ` — not loading: ${state.error}` : ` — ${state.stories} stories`)}
+                            </p>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                  {feedLines.length < MAX_FEEDS && (
+                    <Button type="button" size="sm" variant="ghost" className="mt-1 h-7 px-2 text-xs text-slate-400 hover:bg-white/10 hover:text-white" onClick={() => setFeedLines([...feedLines, ''])}>
+                      <Plus /> Add feed
+                    </Button>
+                  )}
+                  <label htmlFor="feed-label" className="mt-4 block text-xs font-medium text-slate-400">
+                    On-screen label
+                    <Input id="feed-label" value={settings.feedLabel} maxLength={18} onChange={(event) => setSettings((current) => ({ ...current, feedLabel: event.target.value.toUpperCase() }))} placeholder="SPORTS" className="mt-2 h-10 border-white/10 bg-white/5 text-white" />
+                  </label>
+                  {feedStatus && (feedStatus.ok && feedStatus.stale ? (
+                    <p className="mt-3 rounded-lg border border-[#ffb000]/25 bg-[#ffb000]/10 px-3 py-2 text-xs leading-5 text-[#ffd27a]">Couldn’t refresh the feed just now: {feedStatus.error} Still showing the {feedStatus.count} headlines saved {feedStatus.ageMinutes} min ago — it will retry in a couple of minutes.</p>
+                  ) : feedStatus.ok ? (
+                    <p className="mt-3 rounded-lg border border-emerald-400/15 bg-emerald-400/[0.06] px-3 py-2 text-xs text-emerald-200/80">Feed working — {feedStatus.count} headlines loaded. New stories are picked up every 15 minutes.</p>
+                  ) : (
+                    <p role="alert" className="mt-3 rounded-lg border border-red-400/25 bg-red-400/10 px-3 py-2 text-xs leading-5 text-red-200">Feed not loading: {feedStatus.error || 'unknown error'} Only your custom headlines are showing.</p>
+                  ))}
+                  <div className="mt-4 rounded-lg border border-white/10 bg-black/20 p-3">
+                    <label className="flex cursor-pointer items-center justify-between gap-3 text-sm font-medium text-slate-200">
+                      <span className="flex items-center gap-2"><Sparkles className="size-4 text-[#ffb000]" /> AI short lines</span>
+                      <Switch checked={settings.aiSummaries} onCheckedChange={(checked) => setSettings((current) => ({ ...current, aiSummaries: checked }))} />
+                    </label>
+                    <p className="mt-1.5 text-xs leading-5 text-slate-500">Rewrites each story into one short line. Lines with any number or name that isn’t in the original story are thrown out and the original text airs instead. Turn off and save to air the feeds’ own text as-is.</p>
+                    {settings.aiSummaries && feedStatus?.ai && !feedStatus.ai.off && (
+                      <p className="mt-2 text-xs leading-5 text-slate-300">
+                        {feedStatus.ai.available === false
+                          ? 'AI isn’t connected on this server yet — publish with DEPLOY.cmd.'
+                          : feedStatus.ai.resting
+                            ? `AI is resting: it writes new lines from ${AI_HOURS_LABEL}. ${feedStatus.ai.ok ?? 0} saved AI lines are airing; new stories air in their original wording.`
+                          : feedStatus.ai.error
+                            ? `AI paused for a few minutes (${feedStatus.ai.error}) — original text is airing.`
+                            : `${feedStatus.ai.ok ?? 0} AI lines · ${feedStatus.ai.rejected ?? 0} kept original (failed safety check) · ${feedStatus.ai.waiting ?? 0} still being written · ${feedStatus.ai.skipped ?? 0} skipped as not news (rankings, previews, analysis)`}
+                      </p>
+                    )}
+                  </div>
+                  <p className="mt-3 text-xs leading-5 text-slate-500">Stories take turns between feeds (so sports are spread out); the same story from two sites airs once. Each feed adds its newest 12 stories. A feed that stops working is skipped while the others keep going. Changing feeds does not change your custom headlines.</p>
+                </div>
+                <div className="rounded-2xl border border-white/10 bg-[#101520] p-5 sm:p-6">
+                  <div className="mb-5 flex items-center gap-2">
+                    <Repeat className="size-4 text-[#ffb000]" />
+                    <h3 className="font-semibold">Rotation</h3>
+                  </div>
+                  <p className="text-xs leading-5 text-slate-500">News → promo → scores → next promo → news … Your custom headlines appear only in the news segment.</p>
+                  <div className="mt-4 grid grid-cols-2 gap-3">
+                    <label className="text-xs font-medium text-slate-400">
+                      Each segment
+                      <Select value={String(settings.segmentSeconds)} onValueChange={(value) => setSettings((current) => ({ ...current, segmentSeconds: Number(value || 180) }))}>
+                        <SelectTrigger className="mt-2 h-10 w-full border-white/10 bg-white/5 text-white"><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          {[30, 60, 120, 180, 240, 300, 420, 600].map((seconds) => <SelectItem key={seconds} value={String(seconds)}>{seconds < 60 ? `${seconds} sec` : `${seconds / 60} min`}</SelectItem>)}
+                        </SelectContent>
+                      </Select>
+                    </label>
+                    <label className="text-xs font-medium text-slate-400">
+                      Each promo
+                      <Select value={String(settings.promoSeconds)} onValueChange={(value) => setSettings((current) => ({ ...current, promoSeconds: Number(value || 10) }))}>
+                        <SelectTrigger className="mt-2 h-10 w-full border-white/10 bg-white/5 text-white"><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          {[5, 8, 10, 12, 15, 20, 30].map((seconds) => <SelectItem key={seconds} value={String(seconds)}>{seconds} sec</SelectItem>)}
+                        </SelectContent>
+                      </Select>
+                    </label>
+                  </div>
+                  <div className="mt-4 rounded-lg border border-white/10 bg-black/20 p-3">
+                    <label className="flex cursor-pointer items-center justify-between gap-3 text-sm font-medium text-slate-200">
+                      <span className="flex items-center gap-2"><Trophy className="size-4 text-[#ffb000]" /> Game scores</span>
+                      <Switch checked={settings.scoresEnabled} onCheckedChange={(checked) => setSettings((current) => ({ ...current, scoresEnabled: checked }))} />
+                    </label>
+                    <p className="mt-1.5 text-xs leading-5 text-slate-500">NFL, NBA, MLB, NHL, college football and basketball from ESPN: live games first, then today’s finals and upcoming start times (college: ranked teams, plus all live games). With no games, this segment is skipped.</p>
+                    {settings.scoresEnabled && scoresStatus && (
+                      <p className="mt-2 text-xs leading-5 text-slate-300">
+                        Right now: {scoresStatus.live} live · {scoresStatus.final} final · {scoresStatus.upcoming} upcoming
+                        {scoresStatus.leaguesDown.length > 0 && <span className="text-slate-500"> · not loading: {scoresStatus.leaguesDown.join(', ')} (skipped quietly)</span>}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              </div>
+            ) },
+            { id: 'look', title: 'Look & size', content: (
+              <div className="grid items-start gap-5 lg:grid-cols-2">
+                <div className="rounded-2xl border border-white/10 bg-[#101520] p-5 sm:p-6">
+                  <h3 className="font-semibold">Size and position</h3>
+                  <TickerSizeControls size={settings} onChange={(changes) => setSettings((current) => ({ ...current, ...changes }))} />
+                </div>
+                <div className="rounded-2xl border border-white/10 bg-[#101520] p-5 sm:p-6">
+                  <div className="mb-5 flex items-center gap-2">
+                    <Palette className="size-4 text-[#ffb000]" />
+                    <h3 className="font-semibold">Colors, font and speed</h3>
+                  </div>
+                  <div className="grid grid-cols-3 gap-3">
+                    {([
+                      ['accentColor', 'Accent'],
+                      ['backgroundColor', 'Background'],
+                      ['textColor', 'Text'],
+                    ] as const).map(([key, label]) => (
+                      <label key={key} className="text-xs font-medium text-slate-400">
+                        {label}
+                        <span className="mt-2 flex h-10 items-center gap-2 rounded-lg border border-white/10 bg-white/5 px-2">
+                          <input type="color" value={settings[key]} onChange={(event) => setSettings((current) => ({ ...current, [key]: event.target.value }))} className="h-6 w-7 cursor-pointer border-0 bg-transparent p-0" />
+                          <span className="hidden font-mono text-[10px] text-slate-500 xl:inline">{settings[key]}</span>
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                  <div className="mt-4">
+                    <label className="text-xs font-medium text-slate-400">
+                      Font
+                      <Select value={settings.fontFamily} onValueChange={(value) => setSettings((current) => ({ ...current, fontFamily: value || 'Geist' }))}>
+                        <SelectTrigger className="mt-2 h-10 w-full border-white/10 bg-white/5 text-white"><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          {['Geist', 'Arial', 'Impact', 'Georgia', 'Courier New'].map((font) => <SelectItem key={font} value={font}>{font}</SelectItem>)}
+                        </SelectContent>
+                      </Select>
+                    </label>
+                  </div>
+                  <div className="mt-5">
+                    <div className="flex items-center justify-between gap-3">
+                      <label htmlFor="scroll-speed" className="text-xs font-medium text-slate-400">Scroll speed</label>
+                      <span className="font-mono text-xs text-[#ffb000]">{settings.scrollSpeed} px/s</span>
+                    </div>
+                    <Slider
+                      id="scroll-speed"
+                      aria-label="Ticker scroll speed"
+                      min={30}
+                      max={180}
+                      step={10}
+                      value={[settings.scrollSpeed]}
+                      onValueChange={(value) => setSettings((current) => ({ ...current, scrollSpeed: Array.isArray(value) ? value[0] : value }))}
+                      className="mt-4"
+                    />
+                    <div className="mt-2 flex justify-between text-xs text-slate-500"><span>Slower</span><span>Faster</span></div>
+                  </div>
+                </div>
+              </div>
+            ) },
+            { id: 'obs', title: 'OBS setup', content: (
+              <div className="rounded-2xl border border-white/10 bg-[#101520] p-5 sm:p-6">
+                <h3 className="font-semibold">Add the ticker to OBS</h3>
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <Button className="bg-[#ffb000] text-black hover:bg-[#ffc13b]" onClick={copyTickerUrl}>
+                    {copied ? <Check /> : <Copy />} {copied ? 'Copied' : 'Copy ticker URL'}
+                  </Button>
+                  <Button variant="outline" className="border-white/15 bg-white/5 text-white hover:bg-white/10" onClick={() => window.open('/ticker?preview=1', '_blank')}>
+                    Open ticker <ExternalLink />
+                  </Button>
+                  <Button variant="outline" title="Open this on your phone to see the ticker at the size stream viewers see it" className="border-white/15 bg-white/5 text-white hover:bg-white/10" onClick={() => window.open('/phone', '_blank')}>
+                    <Smartphone /> Phone view
+                  </Button>
+                </div>
+                <ol className="mt-4 space-y-3 text-sm leading-6 text-slate-400">
+                  <li><span className="mr-2 font-mono text-[#ffb000]">01</span> Add a Browser Source to your scene.</li>
+                  <li><span className="mr-2 font-mono text-[#ffb000]">02</span> Use the ticker URL and set the width to your canvas width (1080 for a vertical 1080 × 1920 stream, 1920 for horizontal) and the height to 110, or 300 if you want room to resize the ticker from here. The break tab hangs under the bar; drag the source wherever you want it on screen.</li>
+                  <li><span className="mr-2 font-mono text-[#ffb000]">03</span> Position it along the bottom edge.</li>
+                </ol>
+                <div className="mt-5 rounded-lg border border-emerald-400/15 bg-emerald-400/[0.06] px-3 py-2 text-xs leading-5 text-emerald-200/80">The overlay background is transparent. News headlines refresh every 15 minutes; your custom changes reach OBS within 15 seconds.</div>
+              </div>
+            ) },
+          ]} />
+          {/* One save for everything in "News & scores" and "Look & size"; stays in view while there is something to save. */}
+          {unsaved && (
+            <div className="sticky bottom-3 z-20 mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#ffb000]/40 bg-[#1b1a14] px-4 py-3 shadow-xl shadow-black/50">
+              <p className="text-sm font-medium text-[#ffd27a]">
+                {!adminKey ? 'Enter your admin key (top of the page) to save.' : hasFeed ? 'Ticker changes are not on stream yet.' : 'Add at least one news feed before saving.'}
+              </p>
+              <div className="flex gap-2">
+                <Button type="button" variant="outline" disabled={appearanceSaving} className="border-white/15 bg-white/5 text-white hover:bg-white/10" onClick={() => setSettings(savedSettings)}>Undo changes</Button>
+                <Button type="button" disabled={!adminKey || appearanceSaving || !hasFeed} onClick={saveAppearance} className="bg-[#ffb000] text-black hover:bg-[#ffc13b]">
+                  {appearanceSaving ? 'Saving…' : 'Save ticker changes'}
+                </Button>
+              </div>
+            </div>
+          )}
+        </PanelSection>
 
         <CountdownControl adminKey={adminKey} onError={setError} />
 
-        <section className="grid gap-6 lg:grid-cols-[minmax(0,1.4fr)_minmax(320px,0.6fr)]">
-          <div className="rounded-2xl border border-white/10 bg-[#101520] p-5 shadow-2xl shadow-black/20 sm:p-7">
-            <div className="mb-5 flex items-center justify-between">
-              <div>
-                <h2 className="text-xl font-semibold">Custom headlines</h2>
-                <p className="mt-1 text-sm text-slate-400">Your enabled items are mixed in between the news stories.</p>
-              </div>
-              <Button aria-label="Refresh list" size="icon" variant="ghost" className="text-slate-400 hover:bg-white/10 hover:text-white" onClick={load}><RefreshCw /></Button>
-            </div>
-
-            {error && <p role="alert" className="mb-4 rounded-lg border border-red-400/25 bg-red-400/10 px-3 py-2 text-sm text-red-200">{error}</p>}
-
-            <div className="mb-4">
-              <label htmlFor="admin-key" className="mb-2 block text-sm font-medium text-slate-200">Admin key</label>
-              <Input id="admin-key" type="password" value={adminKey} onChange={(event) => saveAdminKey(event.target.value)} placeholder="Enter your private editing key" autoComplete="off" className="h-10 border-white/15 bg-white/5 text-white placeholder:text-slate-600" />
-              <p className="mt-1.5 text-xs text-slate-500">Required only for adding or changing headlines. The OBS ticker does not need it.</p>
-            </div>
-
-            <form onSubmit={addHeadline} className="mb-7 rounded-xl border border-white/10 bg-black/20 p-4">
-              <label htmlFor="headline" className="mb-2 block text-sm font-medium text-slate-200">New headline</label>
-              <Input id="headline" value={headline} maxLength={180} onChange={(event) => setHeadline(event.target.value)} placeholder="Example: $5 starts on every card for the next 10 minutes" className="h-11 border-white/15 bg-white/5 text-white placeholder:text-slate-600" />
-              <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                <label htmlFor="headline-team" className="text-xs font-medium text-slate-400">
-                  Team panel (optional)
-                  <select id="headline-team" value={team} onChange={(event) => setTeam(event.target.value)} className="mt-1.5 h-10 w-full rounded-lg border border-white/15 bg-[#151b27] px-2 text-sm text-white">
-                    <option value="">None — show LIVE</option>
-                    <option value={HOUSE_PANEL_KEY}>Lasorda Logo</option>
-                    {LEAGUES.map((league) => (
-                      <optgroup key={league} label={LEAGUE_GROUP_LABEL[league]}>
-                        {TEAMS.filter((item) => item.league === league).map((item) => (
-                          <option key={item.key} value={item.key}>{teamFullName(item)}</option>
-                        ))}
-                      </optgroup>
-                    ))}
-                  </select>
-                </label>
-                <label htmlFor="headline-tag" className="text-xs font-medium text-slate-400">
-                  Tag (optional)
-                  <Input id="headline-tag" list="tag-suggestions" value={tag} maxLength={24} onChange={(event) => setTag(event.target.value.toUpperCase())} placeholder="e.g. DEVELOPING STORY" className="mt-1.5 h-10 border-white/15 bg-white/5 text-white placeholder:text-slate-600" />
-                  <datalist id="tag-suggestions">{TAG_SUGGESTIONS.map((suggestion) => <option key={suggestion} value={suggestion}>{suggestion}</option>)}</datalist>
-                </label>
-              </div>
-              <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-300">
-                  <Switch checked={placement === 'next'} onCheckedChange={(checked) => setPlacement(checked ? 'next' : 'rotation')} />
-                  <Zap className="size-4 text-[#ffb000]" /> Put at the front once
-                </label>
-                <Button type="submit" disabled={saving || !headline.trim() || !adminKey} className="h-10 bg-[#ffb000] px-4 text-black hover:bg-[#ffc13b]">
-                  <Plus /> {saving ? 'Adding…' : 'Add to ticker'}
-                </Button>
-              </div>
-            </form>
-
-            <div className="space-y-2">
-              {loading ? <p className="py-10 text-center text-sm text-slate-500">Loading headlines…</p> : items.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-white/15 py-10 text-center text-sm text-slate-500">No custom headlines yet.</div>
-              ) : items.map((item) => (
-                <article key={item.id} className={`flex items-start gap-3 rounded-xl border p-4 transition ${item.enabled ? 'border-white/10 bg-white/[0.035]' : 'border-white/5 bg-transparent opacity-55'}`}>
-                  <Switch aria-label={`${item.enabled ? 'Disable' : 'Enable'} ${item.text}`} checked={item.enabled} onCheckedChange={(enabled) => update(item.id, { enabled })} className="mt-0.5" />
-                  <div className="min-w-0 flex-1">
-                    {(item.team || item.tag) && (
-                      <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
-                        {item.tag && <span className="rounded bg-[#d0002a] px-1.5 py-0.5 text-[10px] font-extrabold tracking-[0.12em] text-white">{item.tag}</span>}
-                        <TeamChip teamKey={item.team} />
-                      </div>
-                    )}
-                    <p className="break-words text-[15px] leading-6 text-slate-100">{item.text}</p>
-                    <button type="button" onClick={() => update(item.id, { placement: item.placement === 'next' ? 'rotation' : 'next' })} className={`mt-2 inline-flex items-center gap-1.5 rounded-full px-2 py-1 text-xs font-semibold ${item.placement === 'next' ? 'bg-[#ffb000]/15 text-[#ffc13b]' : 'bg-white/5 text-slate-500 hover:text-slate-300'}`}>
-                      <Zap className="size-3" /> {item.placement === 'next' ? 'Plays first next refresh' : 'Normal rotation'}
-                    </button>
-                  </div>
-                  <Button type="button" aria-label={`Delete ${item.text}`} disabled={deletingId !== null} size="icon-sm" variant="ghost" className="text-slate-500 hover:bg-red-400/10 hover:text-red-300" onClick={() => remove(item.id)}><Trash2 /></Button>
-                </article>
-              ))}
-            </div>
-
-            <div className="mt-10 border-t border-white/10 pt-7">
-              <div className="mb-1 flex items-center gap-2">
-                <Megaphone className="size-4 text-[#ffb000]" />
-                <h2 className="text-xl font-semibold">Promos</h2>
-              </div>
-              <p className="mb-5 text-sm text-slate-400">Shown one at a time, in this order, between the news and scores segments. Each fades in, stays {settings.promoSeconds} seconds, and fades out. A file that won’t load is skipped automatically.</p>
-
-              <form onSubmit={addTextPromo} className="rounded-xl border border-white/10 bg-black/20 p-4">
-                <label htmlFor="promo-text" className="mb-2 block text-sm font-medium text-slate-200">Text slide</label>
-                <div className="flex flex-col gap-2 sm:flex-row">
-                  <Input id="promo-text" value={promoText} maxLength={90} onChange={(event) => setPromoText(event.target.value)} placeholder="Example: FOLLOW US ON INSTAGRAM @lasordascardhouse" className="h-10 border-white/15 bg-white/5 text-white placeholder:text-slate-600" />
-                  <Button type="submit" disabled={promoBusy || !promoText.trim() || !adminKey} className="h-10 bg-[#ffb000] px-4 text-black hover:bg-[#ffc13b]"><Plus /> Add</Button>
-                </div>
-                <p className="mt-1.5 text-xs text-slate-500">Uses your colors and the team-panel font. Anything starting with @ shows in the accent color.</p>
-                <div className="mt-4 border-t border-white/10 pt-4">
-                  <span className="mb-2 block text-sm font-medium text-slate-200">Image, GIF or video</span>
-                  <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; if (file) void uploadPromo(file); }} />
-                  <Button type="button" variant="outline" disabled={promoBusy || !adminKey} onClick={() => fileRef.current?.click()} className="h-10 border-white/15 bg-white/5 text-white hover:bg-white/10"><Upload /> {promoBusy ? 'Working…' : 'Upload file'}</Button>
-                  <p className="mt-1.5 text-xs text-slate-500">Make it the same size as your OBS browser source: 1080 × 60 for a vertical stream, 1920 × 60 for horizontal. Wider files are trimmed evenly on both sides, so keep the message in the middle. PNG, JPG, GIF, WebP, MP4 or WebM, up to 25 MB. Videos play muted.</p>
-                </div>
-              </form>
-
-              <div className="mt-4 space-y-2">
-                {promos.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-white/15 py-8 text-center text-sm text-slate-500">No promos yet. The ticker switches straight between news and scores.</div>
-                ) : promos.map((promo, index) => (
-                  <article key={promo.id} className={`flex items-center gap-2 rounded-xl border p-3 transition ${promo.enabled ? 'border-white/10 bg-white/[0.035]' : 'border-white/5 opacity-55'}`}>
-                    <Switch aria-label={`${promo.enabled ? 'Disable' : 'Enable'} promo`} checked={promo.enabled} onCheckedChange={(enabled) => togglePromo(promo, enabled)} />
-                    <span className="w-5 text-center font-mono text-xs text-slate-500">{index + 1}</span>
-                    <div className="min-w-0 flex-1">
-                      {promo.kind === 'text' ? (
-                        <p className="truncate text-sm font-semibold uppercase tracking-wide text-slate-100">{promo.text}</p>
-                      ) : (
-                        <div className="flex min-w-0 items-center gap-2">
-                          {promo.kind === 'video'
-                            ? <video src={promo.url ?? undefined} muted loop autoPlay playsInline className="h-8 max-w-[220px] rounded bg-black object-contain" />
-                            // oxlint-disable-next-line next/no-img-element
-                            : <img src={promo.url ?? undefined} alt="" className="h-8 max-w-[220px] rounded bg-black object-contain" />}
-                          <span className="flex min-w-0 items-center gap-1 truncate text-xs text-slate-400"><ImageIcon className="size-3 shrink-0" /> {promo.text || promo.kind}</span>
-                        </div>
-                      )}
-                    </div>
-                    <Button type="button" aria-label="Show in live preview" title="Show in live preview" size="icon-sm" variant="ghost" className="text-slate-400 hover:bg-white/10 hover:text-white" onClick={() => showPromoInPreview(promo)}><Eye /></Button>
-                    <Button type="button" aria-label="Move up" size="icon-sm" variant="ghost" disabled={index === 0 || promoBusy} className="text-slate-400 hover:bg-white/10 hover:text-white" onClick={() => movePromo(index, -1)}><ArrowUp /></Button>
-                    <Button type="button" aria-label="Move down" size="icon-sm" variant="ghost" disabled={index === promos.length - 1 || promoBusy} className="text-slate-400 hover:bg-white/10 hover:text-white" onClick={() => movePromo(index, 1)}><ArrowDown /></Button>
-                    <Button type="button" aria-label="Delete promo" size="icon-sm" variant="ghost" disabled={promoBusy} className="text-slate-500 hover:bg-red-400/10 hover:text-red-300" onClick={() => deletePromo(promo)}><Trash2 /></Button>
-                  </article>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          <aside className="space-y-6">
-            <section className="rounded-2xl border border-white/10 bg-[#101520] p-5">
-              <div className="mb-5 flex items-center gap-2">
-                <Repeat className="size-4 text-[#ffb000]" />
-                <h2 className="font-semibold">Rotation</h2>
-              </div>
-              <p className="text-xs leading-5 text-slate-500">News → promo → scores → next promo → news … Your custom headlines appear only in the news segment.</p>
-              <div className="mt-4 grid grid-cols-2 gap-3">
-                <label className="text-xs font-medium text-slate-400">
-                  Each segment
-                  <Select value={String(settings.segmentSeconds)} onValueChange={(value) => setSettings((current) => ({ ...current, segmentSeconds: Number(value || 180) }))}>
-                    <SelectTrigger className="mt-2 h-10 w-full border-white/10 bg-white/5 text-white"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      {[30, 60, 120, 180, 240, 300, 420, 600].map((seconds) => <SelectItem key={seconds} value={String(seconds)}>{seconds < 60 ? `${seconds} sec` : `${seconds / 60} min`}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                </label>
-                <label className="text-xs font-medium text-slate-400">
-                  Each promo
-                  <Select value={String(settings.promoSeconds)} onValueChange={(value) => setSettings((current) => ({ ...current, promoSeconds: Number(value || 10) }))}>
-                    <SelectTrigger className="mt-2 h-10 w-full border-white/10 bg-white/5 text-white"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      {[5, 8, 10, 12, 15, 20, 30].map((seconds) => <SelectItem key={seconds} value={String(seconds)}>{seconds} sec</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                </label>
-              </div>
-              <div className="mt-4 rounded-lg border border-white/10 bg-black/20 p-3">
-                <label className="flex cursor-pointer items-center justify-between gap-3 text-sm font-medium text-slate-200">
-                  <span className="flex items-center gap-2"><Trophy className="size-4 text-[#ffb000]" /> Game scores</span>
-                  <Switch checked={settings.scoresEnabled} onCheckedChange={(checked) => setSettings((current) => ({ ...current, scoresEnabled: checked }))} />
-                </label>
-                <p className="mt-1.5 text-xs leading-5 text-slate-500">NFL, NBA, MLB, NHL, college football and basketball from ESPN: live games first, then today’s finals and upcoming start times (college: ranked teams, plus all live games). With no games, this segment is skipped.</p>
-                {settings.scoresEnabled && scoresStatus && (
-                  <p className="mt-2 text-xs leading-5 text-slate-300">
-                    Right now: {scoresStatus.live} live · {scoresStatus.final} final · {scoresStatus.upcoming} upcoming
-                    {scoresStatus.leaguesDown.length > 0 && <span className="text-slate-500"> · not loading: {scoresStatus.leaguesDown.join(', ')} (skipped quietly)</span>}
-                  </p>
-                )}
-              </div>
-              <Button disabled={!adminKey || appearanceSaving} onClick={saveAppearance} className="mt-4 h-10 w-full bg-[#ffb000] text-black hover:bg-[#ffc13b]">
-                {appearanceSaving ? 'Saving…' : 'Save rotation'}
-              </Button>
-            </section>
-
-            <section className="rounded-2xl border border-white/10 bg-[#101520] p-5">
-              <div className="mb-5 flex items-center gap-2">
-                <Radio className="size-4 text-[#ffb000]" />
-                <h2 className="font-semibold">News feed</h2>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-slate-400">Feeds (mixed)</span>
-                <Button type="button" size="sm" variant="ghost" disabled={usingRecommended} title="One clean news feed per sport: NFL, NBA, MLB, NHL, college football and basketball" className="h-7 px-2 text-xs text-[#ffb000] hover:bg-white/10 hover:text-[#ffc13b]" onClick={() => setFeedLines(RECOMMENDED_FEEDS.map((feed) => feed.url))}>
-                  {usingRecommended ? 'Using recommended mix' : 'Use recommended mix'}
-                </Button>
-              </div>
-              <div className="mt-2 space-y-2">
-                {feedLines.map((line, index) => {
-                  const known = RECOMMENDED_FEEDS.find((feed) => feed.url === line.trim());
-                  const state = feedStatus?.feeds.find((feed) => feed.url === line.trim());
-                  return (
-                    <div key={index}>
-                      <div className="flex items-center gap-1.5">
-                        <Input aria-label={`Feed ${index + 1}`} type="url" value={line} placeholder="https://…" onChange={(event) => setFeedLines(feedLines.map((item, position) => (position === index ? event.target.value : item)))} className="h-9 border-white/10 bg-white/5 text-xs text-white" />
-                        <Button type="button" aria-label={`Remove feed ${index + 1}`} size="icon-sm" variant="ghost" disabled={feedLines.length === 1} className="text-slate-500 hover:bg-red-400/10 hover:text-red-300" onClick={() => setFeedLines(feedLines.filter((_item, position) => position !== index))}><Trash2 /></Button>
-                      </div>
-                      {(known || state) && (
-                        <p className={`mt-0.5 pl-1 text-[11px] ${state?.error ? 'text-red-300' : 'text-slate-500'}`}>
-                          {known?.name ?? state?.name}
-                          {state && (state.error ? ` — not loading: ${state.error}` : ` — ${state.stories} stories`)}
-                        </p>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-              {feedLines.length < MAX_FEEDS && (
-                <Button type="button" size="sm" variant="ghost" className="mt-1 h-7 px-2 text-xs text-slate-400 hover:bg-white/10 hover:text-white" onClick={() => setFeedLines([...feedLines, ''])}>
-                  <Plus /> Add feed
-                </Button>
-              )}
-              <label htmlFor="feed-label" className="mt-4 block text-xs font-medium text-slate-400">
-                On-screen label
-                <Input id="feed-label" value={settings.feedLabel} maxLength={18} onChange={(event) => setSettings((current) => ({ ...current, feedLabel: event.target.value.toUpperCase() }))} placeholder="SPORTS" className="mt-2 h-10 border-white/10 bg-white/5 text-white" />
-              </label>
-              {feedStatus && (feedStatus.ok && feedStatus.stale ? (
-                <p className="mt-3 rounded-lg border border-[#ffb000]/25 bg-[#ffb000]/10 px-3 py-2 text-xs leading-5 text-[#ffd27a]">Couldn’t refresh the feed just now: {feedStatus.error} Still showing the {feedStatus.count} headlines saved {feedStatus.ageMinutes} min ago — it will retry in a couple of minutes.</p>
-              ) : feedStatus.ok ? (
-                <p className="mt-3 rounded-lg border border-emerald-400/15 bg-emerald-400/[0.06] px-3 py-2 text-xs text-emerald-200/80">Feed working — {feedStatus.count} headlines loaded. New stories are picked up every 15 minutes.</p>
-              ) : (
-                <p role="alert" className="mt-3 rounded-lg border border-red-400/25 bg-red-400/10 px-3 py-2 text-xs leading-5 text-red-200">Feed not loading: {feedStatus.error || 'unknown error'} Only your custom headlines are showing.</p>
-              ))}
-              <div className="mt-4 rounded-lg border border-white/10 bg-black/20 p-3">
-                <label className="flex cursor-pointer items-center justify-between gap-3 text-sm font-medium text-slate-200">
-                  <span className="flex items-center gap-2"><Sparkles className="size-4 text-[#ffb000]" /> AI short lines</span>
-                  <Switch checked={settings.aiSummaries} onCheckedChange={(checked) => setSettings((current) => ({ ...current, aiSummaries: checked }))} />
-                </label>
-                <p className="mt-1.5 text-xs leading-5 text-slate-500">Rewrites each story into one short line. Lines with any number or name that isn’t in the original story are thrown out and the original text airs instead. Turn off and save to air the feeds’ own text as-is.</p>
-                {settings.aiSummaries && feedStatus?.ai && !feedStatus.ai.off && (
-                  <p className="mt-2 text-xs leading-5 text-slate-300">
-                    {feedStatus.ai.available === false
-                      ? 'AI isn’t connected on this server yet — publish with DEPLOY.cmd.'
-                      : feedStatus.ai.resting
-                        ? `AI is resting: it writes new lines from ${AI_HOURS_LABEL}. ${feedStatus.ai.ok ?? 0} saved AI lines are airing; new stories air in their original wording.`
-                      : feedStatus.ai.error
-                        ? `AI paused for a few minutes (${feedStatus.ai.error}) — original text is airing.`
-                        : `${feedStatus.ai.ok ?? 0} AI lines · ${feedStatus.ai.rejected ?? 0} kept original (failed safety check) · ${feedStatus.ai.waiting ?? 0} still being written · ${feedStatus.ai.skipped ?? 0} skipped as not news (rankings, previews, analysis)`}
-                  </p>
-                )}
-              </div>
-              <p className="mt-3 text-xs leading-5 text-slate-500">Stories take turns between feeds (so sports are spread out); the same story from two sites airs once. Each feed adds its newest 12 stories. A feed that stops working is skipped while the others keep going. Changing feeds does not change your custom headlines.</p>
-              <Button disabled={!adminKey || appearanceSaving || !hasFeed} onClick={saveAppearance} className="mt-4 h-10 w-full bg-[#ffb000] text-black hover:bg-[#ffc13b]">
-                {appearanceSaving ? 'Saving…' : 'Save news feeds'}
-              </Button>
-            </section>
-
-            <section className="rounded-2xl border border-white/10 bg-[#101520] p-5">
-              <div className="mb-5 flex items-center gap-2">
-                <Palette className="size-4 text-[#ffb000]" />
-                <h2 className="font-semibold">Ticker appearance</h2>
-              </div>
-              <div className="grid grid-cols-3 gap-3">
-                {([
-                  ['accentColor', 'Accent'],
-                  ['backgroundColor', 'Background'],
-                  ['textColor', 'Text'],
-                ] as const).map(([key, label]) => (
-                  <label key={key} className="text-xs font-medium text-slate-400">
-                    {label}
-                    <span className="mt-2 flex h-10 items-center gap-2 rounded-lg border border-white/10 bg-white/5 px-2">
-                      <input type="color" value={settings[key]} onChange={(event) => setSettings((current) => ({ ...current, [key]: event.target.value }))} className="h-6 w-7 cursor-pointer border-0 bg-transparent p-0" />
-                      <span className="hidden font-mono text-[10px] text-slate-500 xl:inline">{settings[key]}</span>
-                    </span>
-                  </label>
-                ))}
-              </div>
-              <div className="mt-4">
-                <label className="text-xs font-medium text-slate-400">
-                  Font
-                  <Select value={settings.fontFamily} onValueChange={(value) => setSettings((current) => ({ ...current, fontFamily: value || 'Geist' }))}>
-                    <SelectTrigger className="mt-2 h-10 w-full border-white/10 bg-white/5 text-white"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      {['Geist', 'Arial', 'Impact', 'Georgia', 'Courier New'].map((font) => <SelectItem key={font} value={font}>{font}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                </label>
-              </div>
-              <TickerSizeControls size={settings} onChange={(changes) => setSettings((current) => ({ ...current, ...changes }))} />
-              <div className="mt-5">
-                <div className="flex items-center justify-between gap-3">
-                  <label htmlFor="scroll-speed" className="text-xs font-medium text-slate-400">Scroll speed</label>
-                  <span className="font-mono text-xs text-[#ffb000]">{settings.scrollSpeed} px/s</span>
-                </div>
-                <Slider
-                  id="scroll-speed"
-                  aria-label="Ticker scroll speed"
-                  min={30}
-                  max={180}
-                  step={10}
-                  value={[settings.scrollSpeed]}
-                  onValueChange={(value) => setSettings((current) => ({ ...current, scrollSpeed: Array.isArray(value) ? value[0] : value }))}
-                  className="mt-4"
-                />
-                <div className="mt-2 flex justify-between text-xs text-slate-500"><span>Slower</span><span>Faster</span></div>
-              </div>
-              <Button disabled={!adminKey || appearanceSaving} onClick={saveAppearance} className="mt-4 h-10 w-full bg-[#ffb000] text-black hover:bg-[#ffc13b]">
-                {appearanceSaving ? 'Saving…' : 'Save appearance'}
-              </Button>
-            </section>
-
-            <section className="rounded-2xl border border-white/10 bg-[#101520] p-5">
-              <h2 className="font-semibold">OBS setup</h2>
-              <ol className="mt-4 space-y-3 text-sm leading-6 text-slate-400">
-                <li><span className="mr-2 font-mono text-[#ffb000]">01</span> Add a Browser Source to your scene.</li>
-                <li><span className="mr-2 font-mono text-[#ffb000]">02</span> Use the ticker URL and set the width to your canvas width (1080 for a vertical 1080 × 1920 stream, 1920 for horizontal) and the height to 110, or 300 if you want room to resize the ticker from here. The break tab hangs under the bar; drag the source wherever you want it on screen.</li>
-                <li><span className="mr-2 font-mono text-[#ffb000]">03</span> Position it along the bottom edge.</li>
-              </ol>
-              <div className="mt-5 rounded-lg border border-emerald-400/15 bg-emerald-400/[0.06] px-3 py-2 text-xs leading-5 text-emerald-200/80">The overlay background is transparent. News headlines refresh every 15 minutes; your custom changes reach OBS within 15 seconds.</div>
-            </section>
-            <section className="rounded-2xl border border-white/10 bg-[#101520] p-5">
-              <h2 className="font-semibold">Install on your computer</h2>
-              <p className="mt-3 text-sm leading-6 text-slate-400">In Chrome or Edge, open the browser menu and choose <strong className="text-slate-200">Install Live Ticker Control</strong>. On a Mac using Safari, choose <strong className="text-slate-200">File → Add to Dock</strong>.</p>
-            </section>
-          </aside>
-        </section>
+        <footer className="mt-8 px-1 text-sm text-slate-500">
+          <h2 className="font-semibold text-slate-300">Install on your computer</h2>
+          <p className="mt-1 leading-6">In Chrome or Edge, open the browser menu and choose <strong className="text-slate-200">Install Live Ticker Control</strong>. On a Mac using Safari, choose <strong className="text-slate-200">File → Add to Dock</strong>.</p>
+        </footer>
       </div>
     </main>
   );
@@ -874,12 +917,12 @@ function BreakControl({ adminKey, onError }: { adminKey: string; onError: (messa
   }
 
   return (
-    <section className="mb-6 rounded-2xl border border-white/10 bg-[#101520] p-5 sm:p-7">
+    <section className="rounded-2xl border border-white/10 bg-[#101520] p-5 sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-5">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <Hash className="size-4 text-[#ffb000]" />
-            <h2 className="text-xl font-semibold">Break number</h2>
+            <h3 className="text-xl font-semibold">Break number</h3>
           </div>
           <p className="mt-1 text-sm text-slate-400">The tab under the ticker. Changes reach the stream within 5 seconds. Goes back to Break One every day at 9 AM Pacific.</p>
           <label htmlFor="break-number" className="mt-4 block text-xs font-medium text-slate-400">
@@ -897,7 +940,7 @@ function BreakControl({ adminKey, onError }: { adminKey: string; onError: (messa
             </select>
           </label>
           <p className="mt-2 h-4 text-xs text-slate-500">
-            {!adminKey ? 'Enter your admin key (Custom headlines, below) to change it.' : state === 'saving' ? 'Saving…' : state === 'saved' ? 'Saved — on stream within 5 seconds.' : ''}
+            {!adminKey ? 'Enter your admin key (top of the page) to change it.' : state === 'saving' ? 'Saving…' : state === 'saved' ? 'Saved — on stream within 5 seconds.' : ''}
           </p>
           <p className="mt-3 text-xs leading-5 text-slate-500">
             Shown by the ticker itself, under the bar. Your OBS ticker source needs to be at least 110 tall (1080 × 110) for it to show, or 300 if you made the ticker bigger.
